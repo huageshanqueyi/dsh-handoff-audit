@@ -6,11 +6,17 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 
 const tarball = process.argv[2];
 assert.ok(tarball, 'Usage: node scripts/check-pack.mjs <tarball>');
-const output = execFileSync('tar', ['-tzf', resolve(tarball)], { encoding: 'utf8' });
+// GNU tar (including Git for Windows) interprets drive-letter paths as
+// remote archives. Use the archive directory as cwd and a relative filename.
+const absolute = resolve(tarball);
+const output = execFileSync('tar', ['-tzf', `./${basename(absolute)}`], {
+	cwd: dirname(absolute),
+	encoding: 'utf8',
+});
 const entries = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 assert.ok(entries.length > 0, 'tarball is empty');
 
@@ -18,6 +24,8 @@ const required = [
 	'package/package.json',
 	'package/lib/index.js',
 	'package/lib/index.d.ts',
+	'package/lib/fingerprint.js',
+	'package/lib/fingerprint.d.ts',
 	'package/cordis.patch.yml',
 	'package/icon.svg',
 	'package/locale/zh.json',
