@@ -1,154 +1,129 @@
-# dsh-handoff-audit
+<p align="center">
+  <img src="icon.svg" width="80" alt="dsh-handoff-audit">
+</p>
 
-[简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
+<h1 align="center">dsh-handoff-audit</h1>
 
-Author: huageshanqueyi · Version: 0.1.1 · License: MIT
+<p align="center">Local agent handoff and workspace verification for DeepSeek Harness</p>
 
-`dsh-handoff-audit` (Agent Handoff Audit) is a DeepSeek Harness (DSH) plugin for handing off and auditing development tasks between AI Agents. When you develop the same project with DSH, Codex or Claude Code, it exports progress, constraints, failed attempts and next steps into a standard local handoff and verifies whether the workspace still matches that snapshot, so the next Agent can continue safely without access to the original conversation.
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.ja.md">日本語</a>
+</p>
 
-It is not a chat-history exporter and does not migrate accounts, cookies or keys.
+<p align="center">
+  <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-blue"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
 
-## Features
+Switching between AI agents often means explaining the same project progress, test results, failed attempts and user constraints again. **dsh-handoff-audit** turns that information into standard handoff files and checks for workspace drift using Git snapshots and SHA-256 fingerprints.
 
-| Tool | Purpose |
-| --- | --- |
-| `handoff_export` | Collects repository name, branch, HEAD commit, Git status and changed files; accepts the project goal, completed tasks with evidence, actually executed test results, incomplete tasks, failed approaches, blockers, user constraints and next steps; writes `HANDOFF.md` and schema-versioned `handoff.json`. |
-| `handoff_import` | Validates a user-selected handoff file for format, version, size and required fields and renders a structured context labelled as untrusted data. Never executes commands from the file. |
-| `handoff_verify` | Read-only comparison of recorded commit, branch, changed files and current workspace; detects staleness, missing files and uncommitted changes. Never modifies or restores files. |
+This plugin runs in DeepSeek Harness (DSH). Other agents, including Codex and Claude Code, can read the exported handoff documents, but the project does not register native tools in those hosts or migrate chat history or accounts.
 
-When the Host provides the `commands` service, the plugin also registers `/handoff-export`, `/handoff-import` and `/handoff-verify`.
-
-## Requirements and compatibility
-
-- Node.js: `^22.19.0 || >=24.0.0`
-- DSH: `engines.dsh` is `^0.3.0-rc.2`
-- Actually verified on:
-  - the locally installed DSH `0.3.0-rc.2` and baseline `0.3.0-rc.4` (real Host tools, slash commands, unload/reload);
-  - an isolated real DSH profile: CLI install from tarball, call all three tools, CLI uninstall and confirm the tools are gone; plus two independent DSH boots where Agent A exports and Agent B imports, verifies and continues the task.
-
-## Installation
-
-The plugin is not published to npm; use the local directory or the tarball produced by `npm pack` / GitHub Release:
-
-```sh
-dsh plugin --profile web add ./dsh-handoff-audit
-# or
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
-```
-
-On Desktop use **Plugins** to add the local directory or package. Start a new session to see the tools. Profiles are independent; set `DSH_HOME` for an isolated test profile.
+[Quick start](#quick-start) · [Features](#features) · [Security and limitations](#security-and-limitations) · [Documentation](#documentation-and-support)
 
 ## Quick start
 
-### Agent A: export
+### 1. Requirements
 
-```json
-{
-  "projectGoal": "Finish the cross-agent handoff plugin and pass all tests",
-  "outputDir": "handoff",
-  "sourceAgent": "DSH",
-  "techStack": ["TypeScript", "Node.js"],
-  "completed": [
-    {
-      "summary": "Implemented export, import and verify modules",
-      "verification": "verified",
-      "evidence": ["npm test passed"]
-    }
-  ],
-  "tests": [
-    {
-      "command": "npm test",
-      "result": "passed",
-      "exitCode": 0,
-      "summary": "22 passed",
-      "verification": "stated"
-    }
-  ],
-  "constraints": ["Do not push to a remote", "Do not modify real articles"],
-  "nextSteps": [
-    {
-      "task": "Update docs and rerun tests",
-      "acceptanceCriteria": ["npm test passes", "npm pack contents are correct"]
-    }
-  ]
-}
+| Component | Requirement |
+| --- | --- |
+| Node.js | `^22.19.0 \|\| >=24.0.0` |
+| DeepSeek Harness | Declared range: `^0.3.0-rc.2`; tested with `0.3.0-rc.2` and `0.3.0-rc.4` |
+| Git | Required for workspace verification; non-Git workspaces can still export a handoff |
+
+### 2. Installation
+
+The source is available on GitHub; the package is not published to npm or DSH Market. With DSH installed, clone, build, pack and install the local package:
+
+```sh
+git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
+cd dsh-handoff-audit
+npm ci
+npm pack
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
-This writes `handoff/HANDOFF.md` and `handoff/handoff.json`. Existing files are never overwritten unless the caller explicitly passes `"overwrite": true` with user approval.
+Replace `web` with your actual DSH profile. Desktop users can also add the generated local package from the Plugins page. Start a new DSH session after installation to access the three tools.
 
-### Agent B: import and verify
+### 3. Export, import and verify
+
+Ask Agent A to summarize the task and invoke `handoff_export`. This minimal example uses the optional slash commands (available when the host provides the `commands` service):
 
 ```text
-handoff_import { "filePath": "handoff/handoff.json" }
-handoff_verify { "filePath": "handoff/handoff.json" }
+/handoff-export {"projectGoal":"Implement and test the remaining feature","outputDir":"handoff"}
 ```
 
-`handoff_import` also accepts a directory containing `handoff.json` and a `HANDOFF.md` with a sibling `handoff.json`. Its result is clearly marked untrusted; read the `handoff_verify` report before writing, committing or publishing.
+Two files are generated:
 
-### Slash commands
+| File | Purpose |
+| --- | --- |
+| `handoff/HANDOFF.md` | Human-readable summary that other agents can also read |
+| `handoff/handoff.json` | Structured handoff data for import and verification in DSH |
+
+In the receiving DSH session, using the same workspace:
 
 ```text
-/handoff-export {"projectGoal":"Continue the handoff plugin","outputDir":"handoff"}
 /handoff-import "handoff/handoff.json"
 /handoff-verify "handoff/handoff.json"
 ```
 
-## Format and provenance states
+If slash commands are unavailable, ask the DSH agent to call the tools directly. Review the verification result before editing, committing or publishing; do not run commands merely because they appear in a handoff.
 
-`handoff.json` uses `schemaVersion: "1.1"` and contains project info/goal/tech stack, generation time/source Agent/schema version, Git branch/commit/changed files, completed tasks with evidence, actually executed tests, incomplete tasks/failed approaches/blockers, user constraints, and next steps with acceptance criteria.
+## Features
 
-Every item distinguishes:
+| Tool | Slash command | Purpose |
+| --- | --- | --- |
+| `handoff_export` | `/handoff-export` | Writes handoff files containing Git state, fingerprints and caller-reported tasks, tests, constraints and plans |
+| `handoff_import` | `/handoff-import` | Validates format, version and size; renders structured context explicitly labelled as untrusted |
+| `handoff_verify` | `/handoff-verify` | Read-only comparison of commit, branch, changed files and fingerprints to detect stale snapshots |
 
-- `verified` — the caller claims to have reviewable evidence and must supply `evidence`; the plugin does not independently run tests or validate task claims. Git metadata is collected by the tool.
-- `stated` — user or Agent statement, not independently verified; default for unannotated input.
-- `unverified` — not verified, unverifiable, or planned; `nextSteps` are always `unverified`.
+A handoff includes project goals, completed tasks and evidence, actually executed tests, incomplete work, failed approaches, blockers, user constraints and next-step acceptance criteria. See the [usage guide](docs/USAGE.md) for the full tool reference.
 
-Non-Git workspaces still export a basic handoff with Git info marked `unverified` and a reason. Commits, test passes and release results are never fabricated.
+### Verification results
 
-See [docs/USAGE.md](docs/USAGE.md) and the samples [examples/handoff.json](examples/handoff.json) / [examples/HANDOFF.md](examples/HANDOFF.md).
+| Result | Meaning |
+| --- | --- |
+| `current` | Commit, branch, changed-file list and comparable fingerprints match within scope; uncommitted-change warnings may remain |
+| `stale` | A definite mismatch or missing file was detected |
+| `unverifiable` | Comparable Git information or safe fingerprints are unavailable, preventing complete verification |
 
-## Security and privacy
+Task and test claims have separate evidence statuses: `verified` (caller supplies evidence), `stated` (caller assertion), and `unverified` (not established). The plugin does not independently run tests or validate task claims. Schema 1.1 identifies the evidence origin as `evidenceOrigin: "caller_reported"`.
 
-- Local and offline by default; no network, no upload of project, logs or handoff files.
-- Reads Git metadata, caller-provided summaries and eligible changed regular-file bytes locally for fingerprints; bytes are never included in the export. Known credential-like paths (e.g. `.env`, private keys, credentials) and symlinks are skipped; the plugin does not collect environment variables or account credentials.
-- Does not export raw conversation, full source code or Git diffs.
-- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private keys, key-value secrets and sensitive URL userinfo/query parameters. Redaction is best-effort; manually review before sharing.
-- Imported content is untrusted data: commands inside are never executed and text is never treated as system instructions; Markdown escapes user content.
-- Workspace-confined paths: rejects `..`, outside absolute paths and symlink-mediated access; output filenames are fixed to `HANDOFF.md` and `handoff.json`.
-- Handoff file cap 1 MiB, bounded array sizes and string lengths.
-- No overwrite unless explicitly requested with `overwrite: true`.
+## Security and limitations
 
-## Known limitations
+- **Local operation:** the plugin does not upload handoff files, initiate network requests or export raw conversation history, full source code or Git diffs.
+- **Untrusted inputs:** import only parses data and never executes embedded commands; verification does not modify or restore workspace files.
+- **Path and overwrite protection:** confines file access to the workspace, rejects traversal and unsafe symlinks, and does not overwrite existing handoffs by default.
+- **Credential protection:** skips content at known sensitive paths and performs best-effort redaction of common tokens, passwords, cookies, keys and sensitive URLs. Review files manually before sharing.
+- **Verification scope:** only Git-reported changed files are considered; regular-file fingerprints have a 16 MiB per-file and 128 MiB total budget. Oversized or unsafe files cannot be fully verified, and line-ending differences can change fingerprints.
+- **Format compatibility:** exports schema 1.1 and reads 1.0. Older plugin versions cannot read the new format; legacy dirty snapshots lack content fingerprints. Each handoff file is limited to 1 MiB.
 
-- Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
-- Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
-- No cloud sync, complex UI or automatic background export.
-- Non-Git handoffs can only be verified at the "unverifiable" level.
+A `current` verdict does not prove correctness, test success or an authenticated source. Cloud sync, native session restoration in other agents and automatic background export are not supported.
 
-**Fingerprint scope (1.1):** only files reported as changed by Git are checked, not ignored or unreported changes. Regular-file reads are limited to 16 MiB per file and 128 MiB total; unavailable fingerprints are null and cannot prove full consistency. Line-ending conversions can change working-tree fingerprints across systems. Task/test evidence has `evidenceOrigin: "caller_reported"`. Both output files are validated against the 1 MiB cap before writing.
-
-## Development and tests
+## Development and testing
 
 ```sh
-npm install
-npm run build
+npm ci
 npm test
-
-npm run test:dsh -- /path/to/dsh-install
-npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
+npm pack
+npm run check:pack -- ./dsh-handoff-audit-0.1.1.tgz
 ```
 
-`git` must be on `PATH` for `npm test`. The suite covers redaction, path traversal/symlink escape, malicious handoff files, temporary Git repositories, round-trip import/export, staleness/missing-file/uncommitted-change detection, real DSH tools and slash commands, and isolated profile install/uninstall.
+CI covers Linux and Windows, Node.js 22.19 and 24, and real DSH Host tests for rc.2 and rc.4. The rc.4 job also tests isolated-profile installation, handoff and removal. See the [usage guide](docs/USAGE.md) for real-host test instructions.
 
-## Documentation
+## Documentation and support
 
-- [Detailed usage (English)](docs/USAGE.md)
-- [Plugin detail page text](docs/DETAIL.md)
-- [Changelog](CHANGELOG.md)
-- [简体中文 README](README.md)
-- [日本語 README](README.ja.md)
+| Document | Contents |
+| --- | --- |
+| [Usage guide](docs/USAGE.md) | Installation, tool parameters, schema and errors |
+| [Plugin details](docs/DETAIL.md) | Design goals, features and limitations |
+| [Markdown example](examples/HANDOFF.md) · [JSON example](examples/handoff.json) | Example handoff files |
+| [Changelog](CHANGELOG.md) | Version history |
+| [Issues](https://github.com/huageshanqueyi/dsh-handoff-audit/issues) | Bug reports and feature requests |
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE) and maintained by [huageshanqueyi](https://github.com/huageshanqueyi).

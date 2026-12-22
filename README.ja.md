@@ -1,152 +1,129 @@
-# dsh-handoff-audit
+<p align="center">
+  <img src="icon.svg" width="80" alt="dsh-handoff-audit">
+</p>
 
-[简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
+<h1 align="center">dsh-handoff-audit</h1>
 
-作者：huageshanqueyi · バージョン：0.1.1 · ライセンス：MIT
+<p align="center">DeepSeek Harness 向けローカルハンドオフ・作業環境検証プラグイン</p>
 
-`dsh-handoff-audit`（Agent ハンドオフ監査）は、DSH・Codex・Claude Code 間で開発タスクを引き継ぎ、監査するための DeepSeek Harness（DSH）プラグインです。進捗・制約・失敗した方法・次の手順を標準的なローカルハンドオフファイルに出力し、作業ディレクトリがそのスナップショットと一致するか確認します。次の Agent は元の会話なしで安全に作業を続けられます。
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.ja.md">日本語</a>
+</p>
 
-チャット履歴のエクスポートや、アカウント・Cookie・鍵の移行ツールではありません。
+<p align="center">
+  <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-blue"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
 
-## 機能
+複数の AI エージェントで開発を進めると、進捗、テスト結果、失敗した方法、ユーザーの制約を何度も説明する必要が生じます。**dsh-handoff-audit** はこれらの情報を標準的な引き継ぎファイルにまとめ、Git スナップショットと SHA-256 フィンガープリントで作業環境の変化を確認します。
 
-| ツール | 役割 |
-| --- | --- |
-| `handoff_export` | リポジトリ名・ブランチ・HEAD コミット・Git 状態・変更ファイルを収集し、プロジェクト目標・完了作業と根拠・実際に実行したテスト・未完了作業・失敗案・ブロッカー・ユーザー制約・次の手順を受け取って `HANDOFF.md` と `schemaVersion` 付き `handoff.json` を出力します。 |
-| `handoff_import` | ユーザーが選択したハンドオフファイルの形式・バージョン・サイズ・必須項目を検証し、「信頼できないデータ」と明示した構造化コンテキストを生成します。ファイル内のコマンドは実行しません。 |
-| `handoff_verify` | 記録されたコミット・ブランチ・変更ファイルと現在の作業ディレクトリを読み取り専用で比較し、古さ・ファイル欠落・未コミット変更を検出します。ファイルを変更・復元しません。 |
+本プラグインは DeepSeek Harness（DSH）上で動作します。Codex や Claude Code などのエージェントも出力された文書を参照できますが、それらのホストにネイティブツールを登録したり、会話履歴やアカウントを移行したりする機能ではありません。
 
-ホストが `commands` サービスを提供する場合、`/handoff-export`、`/handoff-import`、`/handoff-verify` も登録します。
-
-## 環境と互換性
-
-- Node.js：`^22.19.0 || >=24.0.0`
-- DSH：`engines.dsh` は `^0.3.0-rc.2`
-- 実際に確認済み：
-  - ローカルの DSH `0.3.0-rc.2` と基準版 `0.3.0-rc.4` の実 Host テスト（ツール、スラッシュコマンド、アンロード／再読み込み）
-  - 隔離した実 DSH プロファイルでの CLI インストール、3 ツール呼び出し、CLI アンインストールとツール消失の確認。さらに 2 つの独立した DSH 起動で Agent A が出力し、Agent B が取り込み・検証して作業を続ける流れも確認
-
-## インストール
-
-npm には未公開です。ローカルディレクトリ、または `npm pack` / GitHub Release の `.tgz` を使用してください。
-
-```sh
-dsh plugin --profile web add ./dsh-handoff-audit
-# または
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
-```
-
-デスクトップ版は「プラグイン」からローカルディレクトリまたはパッケージを追加します。新しいセッションで 3 つのツールが表示されます。プロファイルは独立しており、テスト時は `DSH_HOME` で隔離できます。
+[クイックスタート](#クイックスタート) · [機能](#機能) · [安全性と制限](#安全性と制限) · [ドキュメント](#ドキュメントとサポート)
 
 ## クイックスタート
 
-### Agent A：エクスポート
+### 1. 動作環境
 
-```json
-{
-  "projectGoal": "Agent 間ハンドオフプラグインを完成させ、全テストを通す",
-  "outputDir": "handoff",
-  "sourceAgent": "DSH",
-  "techStack": ["TypeScript", "Node.js"],
-  "completed": [
-    {
-      "summary": "エクスポート・インポート・検証モジュールを実装",
-      "verification": "verified",
-      "evidence": ["npm test 全件成功"]
-    }
-  ],
-  "tests": [
-    {
-      "command": "npm test",
-      "result": "passed",
-      "exitCode": 0,
-      "summary": "22 件成功",
-      "verification": "stated"
-    }
-  ],
-  "constraints": ["リモートへ push しない", "実際の記事を変更しない"],
-  "nextSteps": [
-    {
-      "task": "ドキュメントを更新して再テスト",
-      "acceptanceCriteria": ["npm test が通る", "npm pack の内容が正しい"]
-    }
-  ]
-}
+| 項目 | 要件 |
+| --- | --- |
+| Node.js | `^22.19.0 \|\| >=24.0.0` |
+| DeepSeek Harness | 宣言上の互換範囲：`^0.3.0-rc.2`。実機確認済み：`0.3.0-rc.2`、`0.3.0-rc.4` |
+| Git | 作業環境の検証に必要。Git 管理外でも引き継ぎファイルの出力は可能 |
+
+### 2. インストール
+
+現在は GitHub でソースコードを公開しており、npm や DSH Market には未公開です。DSH のインストール後、リポジトリをクローンし、パッケージを生成してローカルから追加します。
+
+```sh
+git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
+cd dsh-handoff-audit
+npm ci
+npm pack
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
-`handoff/HANDOFF.md` と `handoff/handoff.json` が生成されます。既存ファイルは、ユーザーの明示同意に基づき `"overwrite": true` を渡した場合のみ上書きします。
+`web` は実際に利用する DSH プロファイル名に置き換えてください。デスクトップ版では「プラグイン」画面から生成したローカルパッケージを追加できます。インストール後、新しい DSH セッションで 3 つのツールを利用できます。
 
-### Agent B：インポートと検証
+### 3. エクスポート・インポート・検証
+
+Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出します。以下は、ホストが `commands` サービスを提供している場合のスラッシュコマンドの最小例です。
 
 ```text
-handoff_import { "filePath": "handoff/handoff.json" }
-handoff_verify { "filePath": "handoff/handoff.json" }
+/handoff-export {"projectGoal":"残りの機能を実装してテストする","outputDir":"handoff"}
 ```
 
-`handoff_import` は `handoff.json` を含むディレクトリや、同階層に `handoff.json` がある `HANDOFF.md` も受け付けます。結果は信頼できないデータとして明示されます。書き込み・コミット・公開の前に `handoff_verify` のレポートを確認してください。
+次の 2 つのファイルが生成されます。
 
-### スラッシュコマンド
+| ファイル | 用途 |
+| --- | --- |
+| `handoff/HANDOFF.md` | 人間や他のエージェントが直接読める引き継ぎ概要 |
+| `handoff/handoff.json` | DSH プラグインで取り込み・検証する構造化データ |
+
+同じ作業環境を引き継ぐ DSH セッションで、次を実行します。
 
 ```text
-/handoff-export {"projectGoal":"ハンドオフプラグインを続ける","outputDir":"handoff"}
 /handoff-import "handoff/handoff.json"
 /handoff-verify "handoff/handoff.json"
 ```
 
-## 形式と 3 つの状態
+スラッシュコマンドが利用できない場合は、DSH エージェントに対応するツールの呼び出しを依頼してください。編集・コミット・公開の前に検証結果を確認し、文書に書かれたコマンドをそのまま実行しないでください。
 
-`handoff.json` は `schemaVersion: "1.1"` で、プロジェクト情報・目標・技術スタック、生成時刻・元 Agent・スキーマ版、Git ブランチ・コミット・変更ファイル、完了作業と根拠、実際に実行したテスト、未完了作業・失敗案・ブロッカー、ユーザー制約、次の手順と受け入れ基準を含みます。
+## 機能
 
-- `verified`：呼び出し元が検証可能な根拠を提示したという申告です。`evidence` が必要ですが、プラグインはテストや作業の主張を独立検証しません。Git メタデータはツールが収集します。
-- `stated`：ユーザー／Agent の説明。ツールは独立検証していません。未指定時はこれ。
-- `unverified`：未検証・検証不能・計画。`nextSteps` は常に `unverified`。
+| ツール | スラッシュコマンド | 役割 |
+| --- | --- | --- |
+| `handoff_export` | `/handoff-export` | Git 状態・フィンガープリントと、呼び出し元が提供した作業・テスト・制約・計画を出力 |
+| `handoff_import` | `/handoff-import` | 形式・バージョン・サイズを検証し、信頼できないデータと明示した構造化コンテキストを生成 |
+| `handoff_verify` | `/handoff-verify` | コミット・ブランチ・変更ファイル・フィンガープリントを読み取り専用で比較し、状態のずれを検出 |
 
-Git リポジトリでない作業ディレクトリでも基本ハンドオフは出力できますが、Git 情報は理由付きで `unverified` になります。コミット・テスト成功・リリース結果を捏造しません。
+引き継ぎデータには、プロジェクト目標、完了作業と根拠、実行済みテスト、未完了タスク、失敗案、ブロッカー、ユーザー制約、次の作業と完了条件を含められます。全パラメーターは[使用ガイド](docs/USAGE.ja.md)を参照してください。
 
-詳細は [docs/USAGE.ja.md](docs/USAGE.ja.md)、サンプルは [examples/handoff.json](examples/handoff.json) と [examples/HANDOFF.md](examples/HANDOFF.md) を参照してください。
+### 検証結果
 
-## セキュリティとプライバシー
+| 結果 | 意味 |
+| --- | --- |
+| `current` | 検証範囲内でコミット・ブランチ・変更一覧・比較可能な指紋が一致。未コミット変更の警告は残る場合があります |
+| `stale` | 明確な不一致、またはファイルの欠落が見つかった |
+| `unverifiable` | 比較可能な Git 情報や安全な指紋が不足し、完全な検証ができない |
 
-- 既定でローカル・オフライン。ネットワーク通信やアップロードはありません。
-- Git メタデータ、入力された要約と、許可された変更済み通常ファイルのバイトをローカルで指紋計算に使用します。内容は出力せず、既知の認証情報パス（`.env`、秘密鍵、credentials 等）とシンボリックリンクは読みません。環境変数やアカウント認証情報を収集しません。
-- 元の会話・完全なソースコード・Git Diff は出力しません。
-- 一般的なトークン／API キー、Bearer/Basic 認証、Cookie ヘッダー、PEM 秘密鍵、キー値型の秘密情報、機密 URL のユーザー情報／クエリを伏字にします。 伏字化は完全ではないため、共有前に手動で確認してください。
-- 取り込んだ内容は信頼できないデータとして扱い、コマンドを実行せず、システム指示として解釈しません。Markdown では内容をエスケープします。
-- パスは作業ディレクトリ内に限定し、`..`、外部絶対パス、シンボリックリンク経由のアクセスを拒否します。出力ファイル名は固定です。
-- ファイルサイズは 1 MiB 以下、配列件数と文字列長に上限あり。
-- 明示的な `overwrite: true` がない限り上書きしません。
+作業・テストの根拠には、`verified`（呼び出し元が根拠を添付）、`stated`（呼び出し元の申告）、`unverified`（未確認）という別の状態があります。プラグイン自身がテストを実行したり、作業の申告を独立して検証したりするわけではありません。Schema 1.1 では `evidenceOrigin: "caller_reported"` で根拠の出所を明示します。
 
-## 既知の制限
+## 安全性と制限
 
-- コミット・ブランチ・変更ファイル一覧とインデックス／作業ツリーの SHA-256 指紋を比較します。Git 状態が同じでも内容の変更を検出します。旧版の変更ファイル、機密パス、シンボリックリンク、安全に測定できないファイルは `unverifiable`（明確な不一致があれば `stale`）になります。
-- 新規出力はスキーマ `1.1` です。旧版 `1.0` も読み込めますが、旧プラグインは新形式を読み込めません。
-- クラウド同期、複雑な UI、バックグラウンド自動出力はありません。
-- 非 Git のハンドオフは「検証不能」レベルでのみ検証できます。
+- **ローカル動作**：引き継ぎファイルのアップロードやネットワーク通信を行わず、元の会話・完全なソースコード・Git Diff を出力しません。
+- **信頼できない入力**：文書はデータとして解析し、記載されたコマンドは実行しません。検証時にファイルの変更・復元は行いません。
+- **パスと上書きの保護**：作業環境内にアクセスを制限し、パストラバーサルや安全でないシンボリックリンクを拒否します。既存ファイルは既定で上書きしません。
+- **認証情報の保護**：既知の機密パスの内容を読み取らず、一般的なトークン、パスワード、Cookie、鍵、機密 URL を可能な範囲でマスクします。共有前に目視確認が必要です。
+- **検証範囲**：Git が報告する変更ファイルのみを対象とし、通常ファイルの指紋計算は 1 ファイル 16 MiB、合計 128 MiB までです。上限超過・安全に読み取れないファイルは完全に検証できず、改行コードの違いでも指紋が変化します。
+- **形式の互換性**：Schema 1.1 を出力し、1.0 の読み込みにも対応します。旧プラグインは新形式を読み込めず、旧形式の変更ファイルには内容の指紋がありません。各引き継ぎファイルは最大 1 MiB です。
 
-**指紋の範囲（1.1）**：Git が変更として報告したファイルのみを対象とし、無視されたファイルや報告されない変更は対象外です。通常ファイルは 1 ファイル 16 MiB、合計 128 MiB まで。測定できない指紋は null とし完全一致とは判定しません。OS 間の改行コード変換も作業ツリー指紋に影響します。作業・テストの根拠は `evidenceOrigin: "caller_reported"`。出力前に両ファイルの 1 MiB 制限を確認します。
+`current` はプロジェクトの正しさ、テストの成功、作成元の認証を保証するものではありません。クラウド同期、他のエージェントのネイティブセッション復元、自動バックグラウンド出力には対応していません。
 
 ## 開発とテスト
 
 ```sh
-npm install
-npm run build
+npm ci
 npm test
-
-npm run test:dsh -- /path/to/dsh-install
-npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
+npm pack
+npm run check:pack -- ./dsh-handoff-audit-0.1.1.tgz
 ```
 
-`npm test` には `PATH` 上の `git` が必要です。テストは伏字化、パストラバーサル／シンボリックリンク脱出、悪意あるハンドオフファイル、一時 Git リポジトリ、往復インポート／エクスポート、古さ・ファイル欠落・未コミット変更の検出、実 DSH ツールとスラッシュコマンド、隔離プロファイルのインストール／アンインストールを網羅します。
+CI では Linux / Windows、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実ホストテストの手順は[使用ガイド](docs/USAGE.ja.md)を参照してください。
 
-## ドキュメント
+## ドキュメントとサポート
 
-- [詳細な使い方（日本語）](docs/USAGE.ja.md)
-- [プラグイン詳細ページ用ドキュメント](docs/DETAIL.ja.md)
-- [変更履歴](CHANGELOG.md)
-- [简体中文 README](README.md)
-- [English README](README.en.md)
+| ドキュメント | 内容 |
+| --- | --- |
+| [使用ガイド](docs/USAGE.ja.md) | インストール、ツールパラメーター、Schema、エラー |
+| [プラグインの詳細](docs/DETAIL.ja.md) | 設計目的、機能と制限 |
+| [Markdown サンプル](examples/HANDOFF.md) · [JSON サンプル](examples/handoff.json) | 引き継ぎファイルの例 |
+| [変更履歴](CHANGELOG.md) | バージョン履歴 |
+| [Issues](https://github.com/huageshanqueyi/dsh-handoff-audit/issues) | 不具合報告・機能要望 |
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT License](LICENSE) の下で公開し、[huageshanqueyi](https://github.com/huageshanqueyi) がメンテナンスしています。
