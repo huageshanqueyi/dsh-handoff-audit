@@ -25,7 +25,7 @@ export interface HandoffMeta {
     git: GitSnapshot;
     projectName: string;
 }
-/** Construct the canonical schema 1.0 document written to handoff.json. */
+/** Construct the canonical current-schema document written to handoff.json. */
 export declare function buildHandoffDocument(args: NormalizedExportArgs, meta: HandoffMeta): HandoffDocument;
 export interface ValidatedHandoff {
     document: HandoffDocument;

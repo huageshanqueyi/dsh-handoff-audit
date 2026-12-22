@@ -1,11 +1,13 @@
 /** Locate, read and strictly validate a handoff.json selected by the user. */
 import { open } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { HandoffError } from './errors.js';
 import { childPath, resolveExisting, type WorkspaceRoot } from './paths.js';
 import { sanitizeAndRedact } from './redact.js';
 import { validateHandoffDocument, type ValidatedHandoff } from './schema.js';
+import { sensitivePath } from './fingerprint.js';
 import { MAX_HANDOFF_BYTES } from './types.js';
 
 export interface LoadedHandoff extends ValidatedHandoff {
@@ -20,7 +22,7 @@ async function readBoundedUtf8(absolute: string, display: string, signal?: Abort
 	signal?.throwIfAborted();
 	let handle;
 	try {
-		handle = await open(absolute, 'r');
+		handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 	} catch (error) {
 		throw new HandoffError('HANDOFF_READ_FAILED', `无法打开交接文件 ${display}：${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`);
 	}
@@ -33,12 +35,19 @@ async function readBoundedUtf8(absolute: string, display: string, signal?: Abort
 				`交接文件过大（${info.size} 字节，最大允许 ${MAX_HANDOFF_BYTES} 字节）：${display}`,
 			);
 		}
-		const buffer = await handle.readFile({ signal });
-		if (buffer.length > MAX_HANDOFF_BYTES) {
+		const buffer = Buffer.alloc(MAX_HANDOFF_BYTES + 1);
+		let length = 0;
+		while (length < buffer.length) {
+			signal?.throwIfAborted();
+			const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+			if (bytesRead === 0) break;
+			length += bytesRead;
+		}
+		if (length > MAX_HANDOFF_BYTES) {
 			throw new HandoffError('HANDOFF_TOO_LARGE', `交接文件过大（最大允许 ${MAX_HANDOFF_BYTES} 字节）：${display}`);
 		}
 		try {
-			return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+			return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
 		} catch {
 			throw new HandoffError('INVALID_ENCODING', `交接文件不是有效的 UTF-8 文本：${display}`);
 		}
@@ -97,6 +106,9 @@ export async function loadHandoff(
 	}
 
 	const source = await resolveExisting(root.absolute, jsonRelative, 'filePath', { allowDirectory: false });
+	if (!source.relative.toLowerCase().endsWith('.json') || sensitivePath(source.relative)) {
+		throw new HandoffError('INVALID_HANDOFF_PATH', '只能读取工作区中的非凭据型 JSON 交接文件。');
+	}
 	const text = await readBoundedUtf8(source.absolute, source.relative, options.signal);
 	options.signal?.throwIfAborted();
 	const parsed = parseJson(text, source.relative);

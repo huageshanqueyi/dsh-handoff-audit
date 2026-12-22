@@ -1,5 +1,6 @@
-/** Public data shapes for handoff schema version 1.0. */
-export declare const SCHEMA_VERSION: "1.0";
+/** Public data shapes for handoff schema versions 1.0 and 1.1. */
+export declare const SCHEMA_VERSION: "1.1";
+export type SchemaVersion = '1.0' | typeof SCHEMA_VERSION;
 export declare const HANDOFF_KIND: "dsh-handoff-audit";
 export declare const MAX_HANDOFF_BYTES: number;
 export type Verification = 'verified' | 'stated' | 'unverified';
@@ -33,6 +34,11 @@ export interface GitFileChange {
     untracked: boolean;
     conflicted: boolean;
     originalPath?: string;
+    /** SHA-256 fingerprints, null when not safely measurable; absent in legacy 1.0. */
+    fingerprints?: {
+        index: string | null;
+        worktree: string | null;
+    };
 }
 export interface GitSnapshot {
     verification: 'verified' | 'unverified';
@@ -44,12 +50,16 @@ export interface GitSnapshot {
     dirty: boolean | null;
     files: GitFileChange[];
     reason: string | null;
+    /** Branch/path names were masked and cannot be fully compared. */
+    metadataRedacted?: boolean;
 }
 export interface HandoffDocument {
     kind: typeof HANDOFF_KIND;
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: SchemaVersion;
     generatedAt: string;
     sourceAgent?: string;
+    /** Claims and test evidence are supplied by the caller, not independently verified. */
+    evidenceOrigin?: 'caller_reported';
     project: {
         name: string;
         isGitRepository: boolean;
@@ -91,7 +101,7 @@ export interface ExportResult {
     outputDir: string;
     markdownPath: string;
     jsonPath: string;
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: SchemaVersion;
     generatedAt: string;
     projectName: string;
     gitVerification: 'verified' | 'unverified';
@@ -103,7 +113,7 @@ export interface ExportResult {
 export interface ImportResult {
     ok: true;
     sourcePath: string;
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: SchemaVersion;
     generatedAt: string;
     untrusted: true;
     verification: 'not_run';
@@ -123,7 +133,7 @@ export interface VerifyCheck {
 export interface VerifyResult {
     verdict: VerifyVerdict;
     filePath: string;
-    schemaVersion: typeof SCHEMA_VERSION;
+    schemaVersion: SchemaVersion;
     generatedAt: string;
     summary: string;
     staleReasons: string[];

@@ -15,7 +15,7 @@ It is not a chat export tool and does not migrate accounts, cookies or secrets.
 
 Every content item distinguishes:
 
-- `verified` — backed by reviewable evidence, or collected by the tool itself (Git state). Agent-provided `verified` claims must include `evidence`; otherwise the export fails clearly.
+- `verified` — the caller claims to have reviewable evidence and must supply `evidence`; the plugin does not independently run tests or validate task claims. Git metadata is collected by the tool.
 - `stated` — stated by the user or Agent, not independently verified by the tool. Unannotated Agent input defaults to `stated`.
 - `unverified` — not yet verified, unverifiable, or merely planned. `nextSteps` are always `unverified`.
 
@@ -24,17 +24,17 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 ## Security model
 
 - Local and offline by default: no upload, no network access, no project/log upload.
-- Reads Git metadata/status only; does not read cookies, passwords, API keys, SSH private keys, full environment variables or `.env` contents.
+- Reads Git metadata, caller-provided summaries and eligible changed regular-file bytes locally for fingerprints; bytes are never included in the export. Known credential-like paths (e.g. `.env`, private keys, credentials) and symlinks are skipped; the plugin does not collect environment variables or account credentials.
 - Never exports raw conversation, full source code or Git diffs.
-- Redacts common credentials, private-key blocks, tokens and sensitive URLs from text fields; escapes untrusted content in Markdown.
+- Redacts common credentials, private-key blocks, tokens and sensitive URLs from text fields; escapes untrusted content in Markdown. Redaction is best-effort; manually review before sharing.
 - Confines all file access to the workspace, rejecting `..` traversal, outside absolute paths and symlink escapes; enforces fixed filenames, a 1 MiB handoff file cap and bounded array sizes.
 - Imported content is untrusted data: commands inside it are never executed, its text is never treated as system instructions, and native sessions from other platforms are not restored.
 - Existing `HANDOFF.md` / `handoff.json` are never overwritten unless the caller explicitly passes `overwrite: true`.
 
 ## Known limitations
 
-- `handoff_verify` compares commit, branch, changed-file list and Git working-tree status, not file-content hashes. Further edits to a file already listed as modified/untracked (with the same status) are not detected as content drift.
-- Only `schemaVersion` `1.0` is supported; other versions are rejected explicitly.
+- Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
+- Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
 - No cloud sync, UI panel, account/secret migration, or Codex/Claude Code native session import.
 - Runs only when a model calls a tool or a user invokes a slash command; nothing is exported in the background.
 
@@ -43,7 +43,7 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 Install the directory or tarball into a DSH profile, for example:
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
 On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.

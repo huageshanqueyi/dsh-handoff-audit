@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
-作者：huageshanqueyi · 版本：0.1.0 · License：MIT
+作者：huageshanqueyi · 版本：0.1.1 · License：MIT
 
 `dsh-handoff-audit`（Agent 交接审计）是一个 DeepSeek Harness（DSH）插件，用于跨 AI Agent 交接并审计开发任务。使用 DSH、Codex 或 Claude Code 开发同一项目时，它能把当前进度、约束、失败尝试和下一步计划导出成标准交接文件，并核对工作区是否仍与交接快照一致，让另一个 Agent 在不依赖原始会话的情况下安全继续工作。
 
@@ -35,7 +35,7 @@
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # 或安装打包产物
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
 桌面版请在「插件」页选择添加本地目录或安装包。安装后新开一个会话即可看到三个工具。不同 profile 安装的插件互不影响；测试时可设置 `DSH_HOME` 使用隔离 profile。
@@ -109,7 +109,7 @@ handoff_verify { "filePath": "handoff/handoff.json" }
 
 ## 交接格式与三种状态
 
-`handoff.json` 使用 `schemaVersion: "1.0"`，包含：
+`handoff.json` 使用 `schemaVersion: "1.1"`，包含：
 
 1. 项目基本信息、目标与技术栈；
 2. 生成时间、来源 Agent（可选）、schema 版本；
@@ -122,7 +122,7 @@ handoff_verify { "filePath": "handoff/handoff.json" }
 
 所有内容区分三种状态：
 
-- `verified`：有可复核证据，或由工具实际采集（Git 状态）；Agent 提供的 `verified` 必须附带 `evidence`。
+- `verified`：调用方声明有可复核证据，必须附带 `evidence`；插件不会独立执行测试或验证任务声明。Git 元数据由工具采集。
 - `stated`：用户或 Agent 的陈述，工具未独立验证；未特别标注时默认此状态。
 - `unverified`：尚未验证、无法核实或仅为计划；`nextSteps` 始终为 `unverified`。
 
@@ -133,9 +133,9 @@ handoff_verify { "filePath": "handoff/handoff.json" }
 ## 安全与隐私
 
 - 默认本地离线运行，不上传项目、日志或交接文档，不发起网络请求。
-- 只采集 Git 元数据/状态与调用方提供的交接字段；不读取 Cookie、密码、API Key、SSH 私钥、完整环境变量、`.env` 或凭据文件。
+- 仅读取 Git 元数据、调用方提供的摘要，以及工作区内允许的改动普通文件字节以计算指纹；不会导出字节内容。已知凭据型路径（如 `.env`、私钥、credentials）及符号链接不读取内容，不主动收集环境变量或账号凭据。
 - 不导出原始对话、完整代码或 Git Diff。
-- 导出前脱敏常见 Token/API Key、Bearer/Basic 认证、Cookie 头、PEM 私钥、键值型密码/令牌、中文“密码/密钥/令牌”赋值，以及包含用户信息或敏感查询参数的 URL。
+- 导出前脱敏常见 Token/API Key、Bearer/Basic 认证、Cookie 头、PEM 私钥、键值型密码/令牌、中文“密码/密钥/令牌”赋值，以及包含用户信息或敏感查询参数的 URL。 脱敏是尽力识别而非完整保证；分享交接文件前务必人工检查。
 - 导入文件作为不可信数据处理：不执行其中的命令，不把其中的文字当作系统指令；Markdown 输出会转义用户内容。
 - 路径限制在工作区内，拒绝 `..`、越界绝对路径和经过符号链接的读写；输出文件名固定为 `HANDOFF.md` 与 `handoff.json`。
 - 交接文件最大 1 MiB，数组条目与字符串长度有上限。
@@ -143,10 +143,12 @@ handoff_verify { "filePath": "handoff/handoff.json" }
 
 ## 已知限制
 
-- `handoff_verify` 比较 Commit、分支、改动文件清单和 Git 工作区状态，不比较文件内容哈希；如果某个已修改/未跟踪文件继续改内容但 Git 状态不变，核验不会识别这种内容漂移。此时请结合 `git diff` 或重新导出。
-- 仅支持 `schemaVersion` `1.0`；不支持恢复 Codex / Claude Code 原生会话。
+- 核验比较 Commit、分支、文件清单和改动文件的暂存区与工作区 SHA-256 指纹，即使 Git 状态码不变也能发现内容漂移。旧版 1.0 的改动文件、敏感路径、符号链接和不可安全读取的文件会返回 `unverifiable`（存在确定的不一致时仍返回 `stale`）。
+- 新导出使用 schema `1.1`；兼容读取 `1.0`。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
 - 不包含云同步、复杂 UI 或自动后台导出。
 - 非 Git 工作区的交接只能核验到“无法核实”级别。
+
+**指纹边界（1.1）**：只检查 Git 报告的改动文件；忽略文件及 Git 未报告的改动不在范围内。普通文件每个最多 16 MiB、总计最多 128 MiB，超限或不安全的指纹记为 null，不得判定完整一致。不同系统的换行符可能导致工作区指纹不同。任务／测试证据的来源字段为 `evidenceOrigin: "caller_reported"`。导出前校验两个文件均不超过 1 MiB，失败时不覆盖旧文件。
 
 ## 开发与测试
 
@@ -160,7 +162,7 @@ npm run test:dsh -- /path/to/dsh-install
 
 # 真实隔离 profile 测试
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 ```
 
 `npm test` 需要 `git` 在 `PATH` 中。测试覆盖：凭据脱敏、路径穿越/符号链接逃逸、恶意交接文件、Git 临时仓库、导入导出往返、过期/缺失/未提交改动检测、真实 DSH 工具与斜杠指令、隔离 profile 安装/卸载。

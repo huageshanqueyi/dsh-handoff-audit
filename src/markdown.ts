@@ -28,7 +28,7 @@ function escapeMd(text: string): string {
 
 function statusLabel(status: Verification): string {
 	const labels: Record<Verification, string> = {
-		verified: '已核实',
+		verified: '调用方声称已核实',
 		stated: '陈述',
 		unverified: '未验证',
 	};
@@ -56,6 +56,8 @@ function renderGitFiles(document: HandoffDocument): string[] {
 	lines.push(`- HEAD Commit：${git.commit === null ? '（尚无提交）' : `${git.commit}（${git.shortCommit}）`}`);
 	lines.push(`- Detached HEAD：${git.detached ? '是' : '否'}`);
 	lines.push(`- 工作区是否存在未提交改动：${git.dirty ? '是' : '否'}`);
+	if (git.metadataRedacted) lines.push('- 部分 Git 元数据已脱敏，不能完整核验。');
+	lines.push(`- 内容指纹：${document.schemaVersion === '1.0' ? '旧版未记录' : 'SHA-256（无法安全采集的字段为 null）'}`);
 	if (git.files.length === 0) {
 		lines.push('- 改动文件：无');
 		return lines;
@@ -123,6 +125,7 @@ function renderContentLines(document: HandoffDocument): string[] {
 	lines.push(`- Schema 版本：${document.schemaVersion}`);
 	lines.push(`- 生成时间：${document.generatedAt}`);
 	lines.push(`- 来源 Agent：${document.sourceAgent === undefined ? '未提供' : escapeMd(document.sourceAgent)}`);
+	lines.push('- 任务与测试证据来源：调用方报告，插件未独立执行或验证；Git 元数据由工具采集。');
 	lines.push(`- 脱敏已应用：${document.security.redactionApplied ? '是' : '否'}`);
 	lines.push('');
 	lines.push('## 3. Git 分支、Commit 与文件改动');
@@ -178,11 +181,11 @@ function renderContentLines(document: HandoffDocument): string[] {
 	lines.push('');
 	lines.push('## 状态说明与安全声明');
 	lines.push('');
-	lines.push('- verified：有可复核证据，或由导出工具实际采集（如 Git 状态）。');
+	lines.push('- verified：调用方声称有可复核证据，并不代表插件独立验证了任务或测试；Git 元数据由工具采集。');
 	lines.push('- stated：用户或 Agent 的陈述，导出工具未独立验证。');
 	lines.push('- unverified：尚未验证、无法核实，或仅为后续计划。');
 	lines.push('- 本文件默认在本地离线生成，不上传项目、日志或交接文档。');
-	lines.push('- 不包含原始对话、完整代码、Git Diff、Cookie、密码、API Key、SSH 私钥或完整环境变量。');
+	lines.push('- 不主动收集原始对话、完整代码、Git Diff 或环境变量；已知敏感文件不读取内容。自动脱敏仅尽力识别常见凭据，分享前仍须人工检查。');
 	return lines;
 }
 

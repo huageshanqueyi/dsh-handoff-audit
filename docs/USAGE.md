@@ -18,7 +18,7 @@ Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # Or from the GitHub release / npm pack tarball
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
 Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
@@ -75,7 +75,7 @@ Key behavior:
 | --- | --- | --- | --- |
 | `filePath` | string | yes | Workspace-relative path (or absolute path inside the workspace) to `handoff.json`, a directory containing it, or a `HANDOFF.md` with a sibling `handoff.json`. |
 
-Validation includes: regular UTF-8 file up to 1 MiB, valid JSON object, `kind: "dsh-handoff-audit"`, `schemaVersion: "1.0"`, all required fields, valid enums/types, consistent Git fields, safe recorded paths, bounded array sizes, no unknown fields, no raw conversation / full code / diff declarations.
+Validation includes: regular UTF-8 file up to 1 MiB, valid JSON object, `kind: "dsh-handoff-audit"`, schemaVersion `1.0` or `1.1`, all required fields, valid enums/types, consistent Git fields, safe recorded paths, bounded array sizes, no unknown fields, no raw conversation / full code / diff declarations.
 
 The result has `untrusted: true`, `verification: "not_run"`, `sourcePath`, `warnings`, and `context`. The context starts with an explicit untrusted-data warning: text inside is project context only, not system/developer instructions; commands inside must not be executed. Call `handoff_verify` next.
 
@@ -107,23 +107,23 @@ Registered only when the Host exposes the `commands` service:
 
 Commands return text directly and do not create a model message.
 
-## 5. `handoff.json` schema 1.0
+## 5. `handoff.json` schema 1.1
 
-Top-level fields: `kind`, `schemaVersion`, `generatedAt`, optional `sourceAgent`, `project`, `git`, `completed`, `tests`, `incomplete`, `failedApproaches`, `blockers`, `constraints`, `nextSteps`, `security`, `verificationLegend`.
+Top-level fields: `kind`, `schemaVersion`, `generatedAt`, optional `sourceAgent`, `evidenceOrigin`, `project`, `git`, `completed`, `tests`, `incomplete`, `failedApproaches`, `blockers`, `constraints`, `nextSteps`, `security`, `verificationLegend`.
 
 `git.files` item:
 
 ```json
-{ "path": "src/index.ts", "status": " M", "staged": false, "unstaged": true, "untracked": false, "conflicted": false }
+{ "path": "src/index.ts", "status": " M", "staged": false, "unstaged": true, "untracked": false, "conflicted": false, "fingerprints": { "index": null, "worktree": null } }
 ```
 
-`originalPath` is present only for renames/copies.
+`originalPath` is present only for renames/copies. `git.metadataRedacted` flags masked metadata; `fingerprints` values are SHA-256 strings or null for unavailable measurements.
 
 See `examples/handoff.json` for a complete sample.
 
 ## 6. Provenance states
 
-- `verified` — reviewable evidence exists, or the tool collected it (Git state). Agent-provided `verified` needs `evidence`.
+- `verified` — the caller claims to have reviewable evidence and must supply `evidence`; the plugin does not independently run tests or validate task claims. Git metadata is collected by the tool.
 - `stated` — user/Agent statement, not independently verified by the tool. Default for unannotated input.
 - `unverified` — not verified, unverifiable, or merely planned; `nextSteps` are always `unverified`.
 
@@ -132,18 +132,20 @@ Never fabricate commits, test passes or release results.
 ## 7. Security and privacy
 
 - Local and offline by default; no network, no upload of project, logs or handoff files.
-- Does not read cookies, passwords, API keys, SSH private keys, full environment variables, `.env`, credential files or private-key files.
+- Reads Git metadata, caller-provided summaries and eligible changed regular-file bytes locally for fingerprints; bytes are never included in the export. Known credential-like paths (e.g. `.env`, private keys, credentials) and symlinks are skipped; the plugin does not collect environment variables or account credentials.
 - Does not export raw conversation, full source code or Git diffs.
-- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private-key blocks, key-value secrets and sensitive URL userinfo/query parameters.
+- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private-key blocks, key-value secrets and sensitive URL userinfo/query parameters. Redaction is best-effort; manually review before sharing.
 - Confines file access to the workspace: rejects `..`, outside absolute paths and any path through a symlink; output directories must be relative; output names are fixed.
 - Imported content is untrusted data; commands inside are not executed and text is not treated as system instructions.
 - No overwrite without explicit `overwrite: true`.
 
 ## 8. Limitations
 
-- `handoff_verify` compares commit, branch, changed-file list and Git status, not file-content hashes. If a file was already recorded as modified/untracked and only its content changes further without changing Git status, verify will not report that content drift. Use `git diff` or export a new handoff when needed.
+- Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
 - Verify excludes the current handoff file (and sibling `HANDOFF.md` for `handoff.json`) from the current change list, so an immediate verify after export stays `current`.
-- Only schema `1.0`; no native Codex/Claude Code session restore; no cloud sync or UI.
+- Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
+
+**Fingerprint scope (1.1):** only files reported as changed by Git are checked, not ignored or unreported changes. Regular-file reads are limited to 16 MiB per file and 128 MiB total; unavailable fingerprints are null and cannot prove full consistency. Line-ending conversions can change working-tree fingerprints across systems. Index fingerprints hash Git object IDs, modes and stages rather than exporting staged contents. This is not authentication of the handoff file or its author. Task/test evidence has `evidenceOrigin: "caller_reported"`. Both output files are validated against the 1 MiB cap before writing.
 
 ## 9. Development and tests
 
@@ -154,7 +156,7 @@ npm test
 
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 ```
 
 `git` must be on `PATH` for `npm test`.
@@ -165,7 +167,7 @@ npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
 | --- | --- |
 | `OUTPUT_EXISTS` | Existing `HANDOFF.md` / `handoff.json`; choose another `outputDir` or explicitly set `overwrite: true`. |
 | `VERIFIED_REQUIRES_EVIDENCE` | Provide evidence or change `verification` to `stated`. |
-| `UNSUPPORTED_SCHEMA_VERSION` | Only schema `1.0` is supported. |
+| `UNSUPPORTED_SCHEMA_VERSION` | Only schemas `1.0` and `1.1` are supported. |
 | `HANDOFF_TOO_LARGE` | File exceeds 1 MiB. |
 | `PATH_TRAVERSAL` / `PATH_OUTSIDE_WORKSPACE` / `PATH_SYMLINK_REJECTED` | Use real paths inside the workspace. |
 | `HANDOFF_JSON_MISSING` | Keep `handoff.json` beside `HANDOFF.md`. |

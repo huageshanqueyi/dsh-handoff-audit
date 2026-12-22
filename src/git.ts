@@ -1,6 +1,9 @@
 /** Read-only Git inspection used by export and verify. */
 import { execFile } from 'node:child_process';
 import { basename, relative, resolve, sep } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { ABSENT_INDEX, createWorktreeFingerprinter, indexFingerprints, sensitiveMetadata, sensitivePath } from './fingerprint.js';
+import { sanitizeAndRedact } from './redact.js';
 import { HandoffError } from './errors.js';
 import type { GitFileChange, GitSnapshot } from './types.js';
 
@@ -101,6 +104,7 @@ function unavailable(reason: string, code: 'NOT_GIT_REPOSITORY' | 'GIT_UNAVAILAB
 			dirty: null,
 			files: [],
 			reason,
+			metadataRedacted: false,
 		},
 		unavailableCode: code,
 	};
@@ -162,7 +166,7 @@ export interface GitInspection {
  */
 export async function inspectGit(
 	cwd: string,
-	options: { excludeAbsolutePaths?: readonly string[] } = {},
+	options: { excludeAbsolutePaths?: readonly string[]; signal?: AbortSignal } = {},
 ): Promise<GitInspection> {
 	const probe = await runGit(cwd, ['rev-parse', '--is-inside-work-tree']);
 	if (probe.errorCode === 'ENOENT' || probe.errorCode === 'EPERM' || probe.errorCode === 'SPAWN_FAILED') {
@@ -183,7 +187,7 @@ export async function inspectGit(
 		}
 		throw new HandoffError(
 			'GIT_INSPECTION_FAILED',
-			`无法检查 Git 仓库：${stderr.split('\n')[0] || probe.errorCode || `exit ${String(probe.code)}`}`,
+			`无法检查 Git 仓库：${sanitizeAndRedact(stderr.split('\n')[0] ?? '').text || probe.errorCode || `exit ${String(probe.code)}`}`,
 		);
 	}
 	if (probe.stdout.trim() !== 'true') {
@@ -192,20 +196,21 @@ export async function inspectGit(
 
 	const top = await runGit(cwd, ['rev-parse', '--show-toplevel']);
 	if (top.code !== 0 || top.stdout.trim().length === 0) {
-		throw new HandoffError('GIT_INSPECTION_FAILED', `无法定位 Git 仓库根目录：${top.stderr.trim() || 'git rev-parse failed'}`);
+		throw new HandoffError('GIT_INSPECTION_FAILED', `无法定位 Git 仓库根目录：${sanitizeAndRedact(top.stderr.trim()).text || 'git rev-parse failed'}`);
 	}
 	const repoRoot = resolve(top.stdout.trim());
 
-	const [branchRun, commitRun, statusRun] = await Promise.all([
+	const [branchRun, commitRun, statusRun, indexRun] = await Promise.all([
 		runGit(repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
 		runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 'HEAD']),
 		runGit(repoRoot, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all']),
+		runGit(repoRoot, ['ls-files', '--stage', '-z']),
 	]);
 
 	if (statusRun.timedOut || statusRun.errorCode !== undefined || statusRun.code !== 0) {
 		const detail = statusRun.timedOut
 			? '超时'
-			: statusRun.stderr.trim().split('\n')[0] || statusRun.errorCode || `exit ${String(statusRun.code)}`;
+			: sanitizeAndRedact(statusRun.stderr.trim().split('\n')[0] ?? '').text || statusRun.errorCode || `exit ${String(statusRun.code)}`;
 		throw new HandoffError('GIT_INSPECTION_FAILED', `无法读取 Git 工作区状态：${detail}`);
 	}
 	if (commitRun.timedOut) {
@@ -228,18 +233,42 @@ export async function inspectGit(
 			excluded.add(toPosix(rel));
 		}
 	}
-	const files = parsePorcelainStatus(statusRun.stdout, excluded);
+	const rawFiles = parsePorcelainStatus(statusRun.stdout, excluded);
+	const metadataRedacted = (branch !== null && sensitiveMetadata(branch)) ||
+		rawFiles.some(file => sensitiveMetadata(file.path) || (file.originalPath !== undefined && sensitiveMetadata(file.originalPath)));
+	const index = indexRun.code === 0 && !indexRun.timedOut && indexRun.errorCode === undefined
+		? indexFingerprints(indexRun.stdout) : null;
+	const workspaceRoot = await realpath(cwd);
+	const fingerprint = createWorktreeFingerprinter(await realpath(repoRoot), workspaceRoot, options.signal);
+	const files: GitFileChange[] = [];
+	for (const [i, file] of rawFiles.entries()) {
+		options.signal?.throwIfAborted();
+		const redactPath = sensitiveMetadata(file.path);
+		const redactOriginal = file.originalPath !== undefined && sensitiveMetadata(file.originalPath);
+		const skip = redactPath || redactOriginal || sensitivePath(file.path) ||
+			(file.originalPath !== undefined && sensitivePath(file.originalPath));
+		files.push({
+			...file,
+			path: redactPath ? `[REDACTED PATH ${i + 1}]` : file.path,
+			...(redactOriginal ? { originalPath: `[REDACTED ORIGINAL PATH ${i + 1}]` } : {}),
+			fingerprints: {
+				index: skip || index === null ? null : index.get(file.path) ?? ABSENT_INDEX,
+				worktree: skip ? null : await fingerprint(file.path),
+			},
+		});
+	}
 	return {
 		snapshot: {
 			verification: 'verified',
 			isRepository: true,
-			branch,
+			branch: branch !== null && sensitiveMetadata(branch) ? '[REDACTED BRANCH]' : branch,
 			commit,
 			shortCommit: commit === null ? null : commit.slice(0, 7),
 			detached,
 			dirty: files.length > 0,
 			files,
 			reason: null,
+			metadataRedacted,
 		},
 		repoRoot,
 		repositoryName: basename(repoRoot),

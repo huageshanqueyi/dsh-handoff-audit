@@ -29,7 +29,7 @@ test('完整链路：导出 → 导入 → 核验 → 继续修改后识别过�
 
 		const jsonPath = join(dir, '交接 目录', 'handoff.json');
 		const doc = JSON.parse(readFileSync(jsonPath, 'utf8'));
-		assert.equal(doc.schemaVersion, '1.0');
+		assert.equal(doc.schemaVersion, '1.1');
 		assert.equal(doc.git.commit, baseCommit);
 		assert.equal(doc.git.dirty, true);
 		assert.ok(doc.git.files.some((file) => file.path === '新 文件.txt' && file.untracked));

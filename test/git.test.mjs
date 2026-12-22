@@ -38,15 +38,19 @@ test('Git 临时仓库：采集分支、Commit、暂存/未暂存/未跟踪/重�
 
 		const byPath = new Map(doc.git.files.map((file) => [file.path, file]));
 		assert.ok(byPath.has('src/修改 文件.ts'));
-		assert.deepEqual(byPath.get('src/修改 文件.ts'), {
+		assert.deepEqual((({ fingerprints, ...status }) => status)(byPath.get('src/修改 文件.ts')), {
 			path: 'src/修改 文件.ts', status: ' M', staged: false, unstaged: true, untracked: false, conflicted: false,
 		});
-		assert.deepEqual(byPath.get('staged 文件.txt'), {
+		assert.deepEqual((({ fingerprints, ...status }) => status)(byPath.get('staged 文件.txt')), {
 			path: 'staged 文件.txt', status: 'A ', staged: true, unstaged: false, untracked: false, conflicted: false,
 		});
-		assert.deepEqual(byPath.get('untracked 文件.txt'), {
+		assert.deepEqual((({ fingerprints, ...status }) => status)(byPath.get('untracked 文件.txt')), {
 			path: 'untracked 文件.txt', status: '??', staged: false, unstaged: false, untracked: true, conflicted: false,
 		});
+		for (const file of doc.git.files) {
+			assert.match(file.fingerprints.index, /^[a-f0-9]{64}$/);
+			assert.match(file.fingerprints.worktree, /^[a-f0-9]{64}$/);
+		}
 		assert.ok(byPath.has('new name.txt'));
 		assert.equal(byPath.get('new name.txt').originalPath, 'old name.txt');
 		assert.ok(byPath.has('delete me.txt'));
@@ -145,4 +149,114 @@ test('子目录工作区：以 Git 仓库根目录采集并正确核验', async 
 	} finally {
 		cleanup(dir);
 	}
+});
+
+test('内容指纹识别 Git 状态未变化的工作区、暂存区与未跟踪内容漂移', async () => {
+	const dir = makeTempDir('fingerprint-drift');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'tracked.txt'), 'initial');
+		writeFileSync(join(dir, 'staged.txt'), 'initial');
+		commitAll(dir);
+		writeFileSync(join(dir, 'tracked.txt'), 'first');
+		writeFileSync(join(dir, 'staged.txt'), 'first');
+		git(dir, ['add', 'staged.txt']);
+		writeFileSync(join(dir, 'untracked.txt'), 'first');
+		await exportHandoff(dir, baseExportArgs());
+		const before = await verifyHandoff(dir, { filePath: 'handoff' });
+		assert.equal(before.verdict, 'current');
+		assert.equal(before.checks.find(check => check.id === 'fingerprints').status, 'passed');
+
+		for (const [name, staged] of [['tracked.txt', false], ['staged.txt', true], ['untracked.txt', false]]) {
+			writeFileSync(join(dir, name), 'second');
+			if (staged) git(dir, ['add', name]);
+			const changed = await verifyHandoff(dir, { filePath: 'handoff' });
+			assert.equal(changed.verdict, 'stale');
+			assert.equal(changed.checks.find(check => check.id === 'workingTree').status, 'passed');
+			assert.equal(changed.checks.find(check => check.id === 'fingerprints').status, 'failed');
+			assert.ok(changed.staleReasons.some(reason => reason.includes(name)));
+			writeFileSync(join(dir, name), 'first');
+			if (staged) git(dir, ['add', name]);
+		}
+		assert.equal((await verifyHandoff(dir, { filePath: 'handoff' })).verdict, 'current');
+	} finally { cleanup(dir); }
+});
+
+test('旧 schema 1.0 的 dirty 快照仍可导入但不能完整核验', async () => {
+	const dir = makeTempDir('legacy-schema');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'a.txt'), 'initial');
+		commitAll(dir);
+		writeFileSync(join(dir, 'a.txt'), 'changed');
+		await exportHandoff(dir, baseExportArgs());
+		const filename = join(dir, 'handoff', 'handoff.json');
+		const doc = JSON.parse(readFileSync(filename, 'utf8'));
+		doc.schemaVersion = '1.0';
+		delete doc.evidenceOrigin;
+		delete doc.git.metadataRedacted;
+		for (const file of doc.git.files) delete file.fingerprints;
+		writeFileSync(filename, JSON.stringify(doc));
+		const result = await verifyHandoff(dir, { filePath: 'handoff' });
+		assert.equal(result.schemaVersion, '1.0');
+		assert.equal(result.verdict, 'unverifiable');
+		assert.equal(result.checks.find(check => check.id === 'fingerprints').status, 'unverified');
+	} finally { cleanup(dir); }
+});
+
+test('敏感文件只记录 Git 元数据，不生成内容指纹；结果不得误报 current', async () => {
+	const dir = makeTempDir('secret-fingerprint');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'README.md'), 'initial');
+		commitAll(dir);
+		writeFileSync(join(dir, '.env'), 'synthetic dummy value');
+		await exportHandoff(dir, baseExportArgs());
+		const doc = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
+		assert.deepEqual(doc.git.files.find(file => file.path === '.env').fingerprints, { index: null, worktree: null });
+		assert.equal(JSON.stringify(doc).includes('synthetic dummy value'), false);
+		const verdict = await verifyHandoff(dir, { filePath: 'handoff' });
+		assert.equal(verdict.verdict, 'unverifiable');
+		assert.equal(verdict.checks.find(check => check.id === 'fingerprints').status, 'unverified');
+	} finally { cleanup(dir); }
+});
+
+test('Git 分支与文件名疑似凭据在导出前脱敏，且核验不误报一致', async () => {
+	const dir = makeTempDir('metadata-mask');
+	try {
+		initRepo(dir, 'feature/token=syntheticTestValue0123456789');
+		writeFileSync(join(dir, 'README.md'), 'initial');
+		commitAll(dir);
+		writeFileSync(join(dir, 'token=syntheticFileValue0123456789.txt'), 'test');
+		const exported = await exportHandoff(dir, baseExportArgs());
+		const raw = readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8');
+		const md = readFileSync(join(dir, 'handoff', 'HANDOFF.md'), 'utf8');
+		assert.equal(exported.redactionApplied, true);
+		for (const name of ['syntheticTestValue0123456789', 'syntheticFileValue0123456789']) {
+			assert.equal(raw.includes(name), false);
+			assert.equal(md.includes(name), false);
+		}
+		assert.equal(JSON.parse(raw).git.metadataRedacted, true);
+		const result = await verifyHandoff(dir, { filePath: 'handoff' });
+		assert.equal(result.verdict, 'unverifiable');
+		assert.equal(JSON.stringify(result).includes('syntheticTestValue0123456789'), false);
+		assert.equal(JSON.stringify(result).includes('syntheticFileValue0123456789'), false);
+	} finally { cleanup(dir); }
+});
+
+test('超过单文件指纹预算的文件不被误判为完整一致', async () => {
+	const dir = makeTempDir('fingerprint-limit');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'README.md'), 'initial');
+		commitAll(dir);
+		// Sparse fixture avoids allocating 17 MiB of JS memory.
+		const { truncateSync } = await import('node:fs');
+		writeFileSync(join(dir, 'large.bin'), '');
+		truncateSync(join(dir, 'large.bin'), 17 * 1024 * 1024);
+		await exportHandoff(dir, baseExportArgs());
+		const doc = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
+		assert.equal(doc.git.files.find(file => file.path === 'large.bin').fingerprints.worktree, null);
+		assert.equal((await verifyHandoff(dir, { filePath: 'handoff' })).verdict, 'unverifiable');
+	} finally { cleanup(dir); }
 });

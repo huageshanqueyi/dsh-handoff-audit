@@ -5,6 +5,21 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-22
+
+### Fixed
+- Isolate test fixtures outside the checkout so non-Git cases behave correctly in CI.
+- Detect same-status dirty-file drift using bounded SHA-256 working-tree and index fingerprints.
+- Return `unverifiable` for masked metadata, unavailable fingerprints, or unsafe paths instead of falsely returning `current`.
+- Mask complete quoted passwords, cookie values and sensitive Git path/branch metadata before export.
+- Validate the final document and both 1 MiB size limits before any output is written.
+- Use bounded reads for selected JSON handoffs and refuse known credential-like paths.
+
+### Changed
+- Export schema 1.1; continue to import schema 1.0. Legacy dirty snapshots cannot establish content consistency.
+- Clarify that caller-reported task and test evidence is not independently verified by the plugin (`evidenceOrigin`).
+- Keep DSH 0.3.0-rc.2 / rc.4 compatibility and no runtime dependencies. Refresh Chinese, English and Japanese documentation.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

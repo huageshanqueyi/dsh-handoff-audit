@@ -31,6 +31,7 @@ export async function importHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	if (loaded.redactedDuringImport) {
 		warnings.push('导入校验时发现疑似凭据或控制字符，已在上下文中脱敏或清理；原始文件未被修改。');
 	}
+	if (document.schemaVersion === '1.0') warnings.push('旧版交接不含内容指纹；有未提交改动时无法完整核验，请重新导出。');
 	if (document.git.verification === 'unverified') {
 		warnings.push('交接文件未包含可核实的 Git 信息，无法通过 handoff_verify 核对分支、Commit 或改动文件。');
 	}

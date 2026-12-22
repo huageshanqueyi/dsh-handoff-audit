@@ -16,7 +16,7 @@ Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2` と `0.3.0-rc.
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # または
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
 デスクトップ版は「プラグイン」からローカルディレクトリまたはインストールパッケージを追加します。新しいセッションで 3 つのツールが利用できます。`commands` サービスがあるプロファイルではスラッシュコマンドも登録されます。
@@ -56,7 +56,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
 
 `filePath` には作業ディレクトリ内の `handoff.json`、それを含むディレクトリ、または同階層に `handoff.json` がある `HANDOFF.md` を指定します。
 
-検証：通常ファイル・UTF-8・1 MiB 以下、有効な JSON、`kind: "dsh-handoff-audit"`、`schemaVersion: "1.0"`、必須項目・型・列挙値・Git 情報の整合性・安全なパス・件数上限・未知フィールドなし・元の会話／完全なコード／Diff を含む宣言なし。
+検証：通常ファイル・UTF-8・1 MiB 以下、有効な JSON、`kind: "dsh-handoff-audit"`、schemaVersion `1.0` または `1.1`、必須項目・型・列挙値・Git 情報の整合性・安全なパス・件数上限・未知フィールドなし・元の会話／完全なコード／Diff を含む宣言なし。
 
 結果は `untrusted: true`、`verification: "not_run"`、`sourcePath`、`warnings`、`context` を返します。`context` の冒頭には、内容をシステム指示として扱わず、中のコマンドを実行しないよう明記されます。続けて `handoff_verify` を呼び出してください。
 
@@ -79,18 +79,20 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
 ## 5. セキュリティと制限
 
 - 既定でローカル・オフライン。アップロードやネットワーク通信はありません。
-- Cookie・パスワード・API キー・SSH 秘密鍵・環境変数全体・`.env`・資格情報ファイルは読みません。
+- Git メタデータ、入力された要約と、許可された変更済み通常ファイルのバイトをローカルで指紋計算に使用します。内容は出力せず、既知の認証情報パス（`.env`、秘密鍵、credentials 等）とシンボリックリンクは読みません。環境変数やアカウント認証情報を収集しません。
 - 元の会話・完全なコード・Git Diff は出力しません。
-- 一般的な認証情報・秘密鍵・トークン・機密 URL を伏字にし、Markdown の内容をエスケープします。
+- 一般的な認証情報・秘密鍵・トークン・機密 URL を伏字にし、Markdown の内容をエスケープします。 伏字化は完全ではないため、共有前に手動で確認してください。
 - 作業ディレクトリ外へのパス、`..`、シンボリックリンク経由のアクセスを拒否します。ファイルは 1 MiB 以下に制限。
 - 取り込んだ内容は信頼できないデータとして扱い、コマンドを実行せず、システム指示として解釈しません。
 - 明示的な `overwrite: true` がない限り既存ファイルを上書きしません。
 
 ### 既知の制限
 
-- `handoff_verify` はファイル内容のハッシュを比較しません。すでに変更済み／未追跡として記録されたファイルの内容だけをさらに編集しても、Git 状態が変わらなければ検出できません。
-- `schemaVersion` は `1.0` のみ対応。
+- コミット・ブランチ・変更ファイル一覧とインデックス／作業ツリーの SHA-256 指紋を比較します。Git 状態が同じでも内容の変更を検出します。旧版の変更ファイル、機密パス、シンボリックリンク、安全に測定できないファイルは `unverifiable`（明確な不一致があれば `stale`）になります。
+- 新規出力はスキーマ `1.1` です。旧版 `1.0` も読み込めますが、旧プラグインは新形式を読み込めません。
 - クラウド同期、UI、アカウント移行、Codex / Claude Code のネイティブセッション復元は未対応。
+
+**指紋の範囲（1.1）**：Git が変更として報告したファイルのみを対象とし、無視されたファイルや報告されない変更は対象外です。通常ファイルは 1 ファイル 16 MiB、合計 128 MiB まで。測定できない指紋は null とし完全一致とは判定しません。OS 間の改行コード変換も作業ツリー指紋に影響します。インデックスの指紋は Git オブジェクト ID・モード・ステージから計算し、内容は出力しません。ファイルや作成者の真正性を保証するものではありません。作業・テストの根拠は `evidenceOrigin: "caller_reported"`。出力前に両ファイルの 1 MiB 制限を確認します。
 
 ## 6. 開発とテスト
 
@@ -100,7 +102,7 @@ npm run build
 npm test
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 ```
 
 `npm test` では `git` が `PATH` にある必要があります。

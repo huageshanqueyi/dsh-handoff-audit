@@ -42,18 +42,18 @@ function compareFileSets(recorded: readonly GitFileChange[], current: readonly G
 	currentOnly: string[];
 	changed: string[];
 } {
-	const recordedMap = new Map(recorded.map((file) => [file.path, file]));
-	const currentMap = new Map(current.map((file) => [file.path, file]));
+	const recordedMap = new Map(recorded.map((file) => [`${file.path}\0${file.status}`, file]));
+	const currentMap = new Map(current.map((file) => [`${file.path}\0${file.status}`, file]));
 	const recordedOnly: string[] = [];
 	const currentOnly: string[] = [];
 	const changed: string[] = [];
 	for (const [path, file] of recordedMap) {
 		const other = currentMap.get(path);
-		if (other === undefined) recordedOnly.push(path);
-		else if (fileSignature(file) !== fileSignature(other)) changed.push(path);
+		if (other === undefined) recordedOnly.push(file.path);
+		else if (fileSignature(file) !== fileSignature(other)) changed.push(file.path);
 	}
 	for (const path of currentMap.keys()) {
-		if (!recordedMap.has(path)) currentOnly.push(path);
+		if (!recordedMap.has(path)) currentOnly.push(path.split('\0')[0] as string);
 	}
 	const details: string[] = [];
 	const limit = 5;
@@ -80,7 +80,8 @@ function gitSummary(git: GitSnapshot): string {
 }
 
 async function pathStateInside(repoRoot: string, relPath: string): Promise<'present' | 'missing' | 'unsafe'> {
-	const segments = relPath.split(/[\\/]+/).filter((part) => part.length > 0);
+	if (relPath.includes('\\')) return 'unsafe'; // Git records portable slash-delimited names.
+	const segments = relPath.split('/').filter((part) => part.length > 0);
 	if (segments.length === 0 || segments.some((part) => part === '.' || part === '..')) return 'unsafe';
 	let current = repoRoot;
 	for (let index = 0; index < segments.length; index++) {
@@ -266,7 +267,11 @@ async function checkRecordedGit(
 	// 3. Branch
 	const expectedBranch = recorded.detached ? '(detached HEAD)' : recorded.branch ?? '（未命名分支）';
 	const actualBranch = current.detached ? '(detached HEAD)' : current.branch ?? '（未命名分支）';
-	if (recorded.detached === current.detached && recorded.branch === current.branch) {
+	const metadataUncertain = recorded.metadataRedacted === true || current.metadataRedacted === true;
+	if (metadataUncertain) {
+		addCheck({ id: 'branch', title: '分支', status: 'unverified', detail: 'Git 元数据含疑似敏感内容，已脱敏，无法完整比较分支。', expected: expectedBranch, actual: actualBranch });
+		warnings.push('Git 元数据已脱敏，无法完整核验分支及文件路径。');
+	} else if (recorded.detached === current.detached && recorded.branch === current.branch) {
 		addCheck({
 			id: 'branch',
 			title: '分支',
@@ -289,7 +294,9 @@ async function checkRecordedGit(
 
 	// 4. Working tree file changes
 	const diff = compareFileSets(recorded.files, current.files);
-	if (diff.equal) {
+	if (metadataUncertain) {
+		addCheck({ id: 'workingTree', title: '改动文件', status: 'unverified', detail: 'Git 路径或分支已脱敏，无法可靠比较文件清单。', expected: summarizeFiles(recorded.files), actual: summarizeFiles(current.files) });
+	} else if (diff.equal) {
 		addCheck({
 			id: 'workingTree',
 			title: '改动文件',
@@ -308,6 +315,33 @@ async function checkRecordedGit(
 			actual: summarizeFiles(current.files),
 		});
 		staleReasons.push('工作区改动与交接记录不一致。');
+	}
+
+	// Fingerprints verify the actual dirty state, not merely Git status flags.
+	const currentByKey = new Map(current.files.map(file => [`${file.path}\0${file.status}`, file]));
+	const contentChanges: string[] = [];
+	let unavailable = metadataUncertain;
+	for (const file of recorded.files) {
+		const other = currentByKey.get(`${file.path}\0${file.status}`);
+		if (!other) continue; // Status comparison already detects absent entries.
+		const before = file.fingerprints;
+		const after = other.fingerprints;
+		if (!before || !after) { unavailable = true; continue; }
+		for (const location of ['index', 'worktree'] as const) {
+			if (before[location] === null || after[location] === null) unavailable = true;
+			else if (before[location] !== after[location]) contentChanges.push(`${file.path} (${location})`);
+		}
+	}
+	if (contentChanges.length > 0 && !metadataUncertain) {
+		const detail = `文件内容或暂存区指纹已变化：${contentChanges.slice(0, 8).join('、')}`;
+		addCheck({ id: 'fingerprints', title: '内容指纹（SHA-256）', status: 'failed', detail, expected: '与交接时一致', actual: '存在变化' });
+		staleReasons.push(detail);
+	} else if (unavailable) {
+		const detail = '部分文件缺少可安全比较的指纹（旧版交接、敏感路径、符号链接、大文件或不可读文件）；请重新导出或人工核对。';
+		addCheck({ id: 'fingerprints', title: '内容指纹（SHA-256）', status: 'unverified', detail, expected: '完整可比指纹', actual: '部分无法核实' });
+		warnings.push(detail);
+	} else {
+		addCheck({ id: 'fingerprints', title: '内容指纹（SHA-256）', status: 'passed', detail: '可匹配改动文件的暂存区和工作区指纹一致。', expected: '与交接时一致', actual: '一致' });
 	}
 
 	// 5. Uncommitted changes
@@ -343,11 +377,12 @@ async function checkRecordedGit(
 		if (seen.has(file.path)) continue;
 		seen.add(file.path);
 		checkedCount += 1;
-		const state = await pathStateInside(repoRootReal, file.path);
+		const state = file.path.startsWith('[REDACTED PATH ') ? 'unsafe' : await pathStateInside(repoRootReal, file.path);
 		if (state === 'missing') missing.push(file.path);
 		else if (state === 'unsafe') unsafe.push(file.path);
 	}
-	if (unsafe.length > 0) {
+	if (unsafe.length > 0 && missing.length > 0) warnings.push('部分记录路径另无法安全检查。');
+	if (unsafe.length > 0 && missing.length === 0) {
 		const message = `以下记录文件路径经过符号链接逃出仓库或无法安全检查：${unsafe.slice(0, 5).join('、')}`;
 		addCheck({
 			id: 'missingFiles',
@@ -379,7 +414,7 @@ async function checkRecordedGit(
 		});
 	}
 
-	const verdict: VerifyResult['verdict'] = checks.some((check) => check.status === 'failed') ? 'stale' : 'current';
+	const verdict: VerifyResult['verdict'] = checks.some((check) => check.status === 'failed') ? 'stale' : checks.some((check) => check.status === 'unverified') ? 'unverifiable' : 'current';
 	return Promise.resolve({ checks, staleReasons, warnings, verdict });
 }
 
@@ -395,14 +430,14 @@ export async function verifyHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	if (loaded.sourcePath.split('/').pop()?.toLowerCase() === 'handoff.json') {
 		excludeAbsolutePaths.push(childPath(dirname(sourceAbsolute), 'HANDOFF.md'));
 	}
-	const inspection = await inspectGit(loaded.root.absolute, { excludeAbsolutePaths });
+	const inspection = await inspectGit(loaded.root.absolute, { excludeAbsolutePaths, signal: options.signal });
 	options.signal?.throwIfAborted();
 	const { checks, staleReasons, warnings, verdict } = await checkRecordedGit(document, inspection);
 	const summary = verdict === 'current'
-		? `交接记录与当前工作区一致：Commit、分支和改动文件均匹配${warnings.length > 0 ? '，但当前存在需要留意的未提交改动' : ''}。`
+		? `交接记录与当前工作区一致：Commit、分支、改动文件及可比内容指纹均匹配${warnings.length > 0 ? '，但当前存在需要留意的未提交改动' : ''}。`
 		: verdict === 'stale'
 			? `交接记录已过期或当前工作区与记录不一致，共 ${staleReasons.length} 项原因；请重新核对后再继续。`
-			: '无法完整核验交接记录：交接文件或当前工作区缺少可比较的 Git 信息。';
+			: '无法完整核验交接记录：交接文件或当前工作区缺少可比较的 Git 信息、内容指纹，或部分路径无法安全检查。';
 	return {
 		verdict,
 		filePath: loaded.sourcePath,

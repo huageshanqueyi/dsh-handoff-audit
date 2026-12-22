@@ -1,13 +1,14 @@
-/** Shared fixtures for the handoff test suite (workspace-local temp dirs). */
+/** Shared fixtures for the handoff test suite (independent OS temp dirs). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 
 export function makeTempDir(label = 'case') {
-	return mkdtempSync(join(projectRoot, `.tmp-test-${label}-`));
+	return mkdtempSync(join(tmpdir(), `dsh-handoff-test-${label}-`));
 }
 
 export function cleanup(dir) {

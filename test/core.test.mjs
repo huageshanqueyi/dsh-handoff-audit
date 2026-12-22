@@ -101,7 +101,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 
 		const json = JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8'));
 		assert.equal(json.kind, 'dsh-handoff-audit');
-		assert.equal(json.schemaVersion, '1.0');
+		assert.equal(json.schemaVersion, '1.1');
 		assert.equal(json.git.verification, 'unverified');
 		assert.equal(json.git.isRepository, false);
 		assert.equal(json.git.branch, null);
@@ -123,7 +123,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 		assert.ok(!markdown.includes('&&#'), 'Markdown 实体不应被二次转义');
 
 		const validated = validateHandoffDocument(JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8')));
-		assert.equal(validated.document.schemaVersion, '1.0');
+		assert.equal(validated.document.schemaVersion, '1.1');
 		assert.equal(validated.redactedDuringImport, false);
 	} finally {
 		cleanup(dir);
@@ -313,4 +313,31 @@ test('斜杠指令注册、执行与清理', async () => {
 	} finally {
 		cleanup(dir);
 	}
+});
+
+test('完整遮盖引号内多词密码、Cookie 及中文值，保持幂等', () => {
+	const original = [
+		'password = "synthetic phrase with spaces"',
+		"client_secret = 'synthetic key with spaces'",
+		'cookie = "synthetic_cookie=test; other=synthetic_value"',
+		'password: synthetic unquoted phrase',
+		'密码：synthetic Chinese phrase',
+	].join('\n');
+	const redacted = redactSecrets(original);
+	for (const fragment of ['synthetic', 'with spaces', 'other=']) assert.equal(redacted.includes(fragment), false);
+	assert.equal(redactSecrets(redacted), redacted);
+});
+
+test('超出 1 MiB 的导出在任何文件写入前失败，且不覆盖旧文件', async () => {
+	const dir = makeTempDir('oversize-export');
+	try {
+		await exportHandoff(dir, baseExportArgs());
+		const filename = join(dir, 'handoff', 'handoff.json');
+		const before = readFileSync(filename, 'utf8');
+		await assert.rejects(
+			() => exportHandoff(dir, baseExportArgs({ overwrite: true, constraints: Array.from({length: 200}, (_, i) => '字'.repeat(7980) + i) })),
+			error => error instanceof HandoffError && error.code === 'HANDOFF_TOO_LARGE',
+		);
+		assert.equal(readFileSync(filename, 'utf8'), before);
+	} finally { cleanup(dir); }
 });

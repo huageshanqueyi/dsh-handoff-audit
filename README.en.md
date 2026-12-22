@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
 
-Author: huageshanqueyi · Version: 0.1.0 · License: MIT
+Author: huageshanqueyi · Version: 0.1.1 · License: MIT
 
 `dsh-handoff-audit` (Agent Handoff Audit) is a DeepSeek Harness (DSH) plugin for handing off and auditing development tasks between AI Agents. When you develop the same project with DSH, Codex or Claude Code, it exports progress, constraints, failed attempts and next steps into a standard local handoff and verifies whether the workspace still matches that snapshot, so the next Agent can continue safely without access to the original conversation.
 
@@ -33,7 +33,7 @@ The plugin is not published to npm; use the local directory or the tarball produ
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # or
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ```
 
 On Desktop use **Plugins** to add the local directory or package. Start a new session to see the tools. Profiles are independent; set `DSH_HOME` for an isolated test profile.
@@ -95,11 +95,11 @@ handoff_verify { "filePath": "handoff/handoff.json" }
 
 ## Format and provenance states
 
-`handoff.json` uses `schemaVersion: "1.0"` and contains project info/goal/tech stack, generation time/source Agent/schema version, Git branch/commit/changed files, completed tasks with evidence, actually executed tests, incomplete tasks/failed approaches/blockers, user constraints, and next steps with acceptance criteria.
+`handoff.json` uses `schemaVersion: "1.1"` and contains project info/goal/tech stack, generation time/source Agent/schema version, Git branch/commit/changed files, completed tasks with evidence, actually executed tests, incomplete tasks/failed approaches/blockers, user constraints, and next steps with acceptance criteria.
 
 Every item distinguishes:
 
-- `verified` — reviewable evidence exists, or the tool collected it (Git state). Agent-provided `verified` claims must include `evidence`.
+- `verified` — the caller claims to have reviewable evidence and must supply `evidence`; the plugin does not independently run tests or validate task claims. Git metadata is collected by the tool.
 - `stated` — user or Agent statement, not independently verified; default for unannotated input.
 - `unverified` — not verified, unverifiable, or planned; `nextSteps` are always `unverified`.
 
@@ -110,9 +110,9 @@ See [docs/USAGE.md](docs/USAGE.md) and the samples [examples/handoff.json](examp
 ## Security and privacy
 
 - Local and offline by default; no network, no upload of project, logs or handoff files.
-- Reads only Git metadata/status and caller-provided handoff fields; never reads cookies, passwords, API keys, SSH private keys, full environment variables, `.env` or credential files.
+- Reads Git metadata, caller-provided summaries and eligible changed regular-file bytes locally for fingerprints; bytes are never included in the export. Known credential-like paths (e.g. `.env`, private keys, credentials) and symlinks are skipped; the plugin does not collect environment variables or account credentials.
 - Does not export raw conversation, full source code or Git diffs.
-- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private keys, key-value secrets and sensitive URL userinfo/query parameters.
+- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private keys, key-value secrets and sensitive URL userinfo/query parameters. Redaction is best-effort; manually review before sharing.
 - Imported content is untrusted data: commands inside are never executed and text is never treated as system instructions; Markdown escapes user content.
 - Workspace-confined paths: rejects `..`, outside absolute paths and symlink-mediated access; output filenames are fixed to `HANDOFF.md` and `handoff.json`.
 - Handoff file cap 1 MiB, bounded array sizes and string lengths.
@@ -120,10 +120,12 @@ See [docs/USAGE.md](docs/USAGE.md) and the samples [examples/handoff.json](examp
 
 ## Known limitations
 
-- `handoff_verify` compares commit, branch, changed-file list and Git status, not file-content hashes. Editing the content of a file already recorded as modified/untracked without changing its Git status is not detected as content drift; use `git diff` or re-export when needed.
-- Only `schemaVersion` `1.0` is supported; Codex/Claude Code native sessions cannot be restored.
+- Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
+- Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
 - No cloud sync, complex UI or automatic background export.
 - Non-Git handoffs can only be verified at the "unverifiable" level.
+
+**Fingerprint scope (1.1):** only files reported as changed by Git are checked, not ignored or unreported changes. Regular-file reads are limited to 16 MiB per file and 128 MiB total; unavailable fingerprints are null and cannot prove full consistency. Line-ending conversions can change working-tree fingerprints across systems. Task/test evidence has `evidenceOrigin: "caller_reported"`. Both output files are validated against the 1 MiB cap before writing.
 
 ## Development and tests
 
@@ -134,7 +136,7 @@ npm test
 
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 ```
 
 `git` must be on `PATH` for `npm test`. The suite covers redaction, path traversal/symlink escape, malicious handoff files, temporary Git repositories, round-trip import/export, staleness/missing-file/uncommitted-change detection, real DSH tools and slash commands, and isolated profile install/uninstall.

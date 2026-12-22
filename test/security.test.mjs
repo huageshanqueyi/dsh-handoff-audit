@@ -9,7 +9,7 @@ import {
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HandoffError, exportHandoff, importHandoff, verifyHandoff } from '../lib/index.js';
-import { baseExportArgs, cleanup, makeTempDir } from './helpers.mjs';
+import { baseExportArgs, cleanup, makeTempDir, initRepo, commitAll } from './helpers.mjs';
 
 function errorCode(expected) {
 	return (error) => error instanceof HandoffError && expected.includes(error.code);
@@ -239,4 +239,25 @@ test('不覆盖已有文件：内容保持不变，覆盖需显式允许', async
 	} finally {
 		cleanup(base);
 	}
+});
+
+test('外部符号链接无法安全核验时不会返回 current', async (t) => {
+	const { base, workspace, outside } = makeWorkspace('unsafe-verdict');
+	try {
+		initRepo(workspace);
+		writeFileSync(join(workspace, 'a.txt'), 'initial');
+		commitAll(workspace);
+		writeFileSync(join(outside, 'outside.txt'), 'synthetic');
+		try {
+			symlinkSync(join(outside, 'outside.txt'), join(workspace, 'outside-link'), 'file');
+		} catch (error) {
+			t.skip(`symlink unavailable: ${error.code}`);
+			return;
+		}
+		await exportHandoff(workspace, baseExportArgs());
+		const result = await verifyHandoff(workspace, { filePath: 'handoff' });
+		assert.equal(result.verdict, 'unverifiable');
+		assert.equal(result.checks.find(check => check.id === 'missingFiles').status, 'unverified');
+		assert.equal(result.checks.find(check => check.id === 'fingerprints').status, 'unverified');
+	} finally { cleanup(base); }
 });

@@ -34,6 +34,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Verify committed build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- lib
+          test -z "$(git ls-files --others --exclude-standard lib)"
       - name: Pack and verify contents
         shell: bash
         run: |

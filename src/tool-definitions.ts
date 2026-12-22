@@ -5,7 +5,7 @@ import { renderExportResult, renderImportResult, renderVerifyReport } from './ma
 import { resolveWorkspaceDirectory, type ContextLike, type ExecutionLike } from './runtime.js';
 import { verifyHandoff } from './verify.js';
 
-const VERIFICATION_DESCRIPTION = '验证状态：verified=有可复核证据或工具实际采集；stated=用户或 Agent 陈述（未独立验证）；unverified=尚未验证或仅为计划。省略时默认 stated。';
+const VERIFICATION_DESCRIPTION = '验证状态：verified=调用方声称有可复核证据（并非插件独立验证）；stated=用户或 Agent 陈述（未独立验证）；unverified=尚未验证或仅为计划。省略时默认 stated。';
 const EVIDENCE_DESCRIPTION = '可复核证据（命令输出摘要、文件路径、日志片段等）；不得包含密码、API Key 或私钥。verification 为 verified 时必须提供至少一条 evidence。';
 
 function claimSchema(description: string, withReason = false): Record<string, unknown> {
@@ -203,7 +203,7 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 		{
 			name: 'handoff_export',
 			description:
-				'在当前工作区生成本地离线交接文件 HANDOFF.md 和 handoff.json。读取仓库名、分支、HEAD Commit、工作区改动，并接收调用方提供的项目目标、已完成工作及证据、实际测试结果、未完成任务、失败方案、阻塞、用户约束和下一步计划。默认不覆盖已有文件；自动脱敏常见凭据与敏感 URL；不导出原始对话、完整代码或 Git Diff。参数必须诚实标注 verified / stated / unverified：verified 必须有可复核证据，Git 信息由工具实际采集。非 Git 工作区仍可导出，但 Git 信息会标为 unverified。',
+				'在当前工作区生成本地离线交接文件 HANDOFF.md 和 handoff.json。读取仓库名、分支、HEAD Commit、工作区改动，并接收调用方提供的项目目标、已完成工作及证据、实际测试结果、未完成任务、失败方案、阻塞、用户约束和下一步计划。默认不覆盖已有文件；尽力脱敏常见凭据与敏感 URL，分享前须人工核查；不导出原始对话、完整代码或 Git Diff。参数必须诚实标注 verified / stated / unverified：verified 必须有可复核证据，任务及测试证据由调用方报告，Git 信息由工具实际采集。非 Git 工作区仍可导出，但 Git 信息会标为 unverified。',
 			parameters: EXPORT_PARAMETERS,
 			output: {
 				schema: EXPORT_OUTPUT_SCHEMA,
@@ -231,7 +231,7 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 		{
 			name: 'handoff_verify',
 			description:
-				'只读核验交接文件与当前工作区：对比交接时记录的 Commit、分支、改动文件和当前 Git 状态，检测内容是否过期、记录中的文件是否缺失、是否存在未提交改动。输出清晰报告；不会修改或还原任何文件，也不会执行交接文件中的命令。',
+				'只读核验交接文件与当前工作区：对比交接时记录的 Commit、分支、改动文件、暂存区及工作区 SHA-256 指纹和当前 Git 状态，检测内容是否过期、记录中的文件是否缺失、是否存在未提交改动。输出清晰报告；不会修改或还原任何文件，也不会执行交接文件中的命令。',
 			parameters: FILE_PATH_PARAMETERS,
 			output: {
 				schema: VERIFY_OUTPUT_SCHEMA,

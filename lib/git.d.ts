@@ -13,6 +13,7 @@ export interface GitInspection {
  */
 export declare function inspectGit(cwd: string, options?: {
     excludeAbsolutePaths?: readonly string[];
+    signal?: AbortSignal;
 }): Promise<GitInspection>;
 /** Whether `ancestor` is an ancestor of `descendant`; null when Git could not decide. */
 export declare function isAncestor(repoRoot: string, ancestor: string, descendant: string): Promise<boolean | null>;

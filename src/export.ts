@@ -11,8 +11,8 @@ import {
 	resolveWorkspaceRoot,
 } from './paths.js';
 import { sanitizeAndRedact } from './redact.js';
-import { buildHandoffDocument, normalizeExportArgs } from './schema.js';
-import { SCHEMA_VERSION, type ExportResult, type GitSnapshot } from './types.js';
+import { buildHandoffDocument, normalizeExportArgs, validateHandoffDocument } from './schema.js';
+import { MAX_HANDOFF_BYTES, SCHEMA_VERSION, type ExportResult, type GitSnapshot } from './types.js';
 
 export interface ExportOptions {
 	now?: Date;
@@ -127,18 +127,26 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	const markdownAbsolute = childPath(output.absolute, 'HANDOFF.md');
 	const jsonAbsolute = childPath(output.absolute, 'handoff.json');
 
-	const gitInspection = await inspectGit(root.absolute, { excludeAbsolutePaths: [markdownAbsolute, jsonAbsolute] });
+	const gitInspection = await inspectGit(root.absolute, { excludeAbsolutePaths: [markdownAbsolute, jsonAbsolute], signal: options.signal });
 	options.signal?.throwIfAborted();
 
 	const projectNameRaw = args.projectName ?? gitInspection.repositoryName ?? root.name;
 	const cleanedProjectName = sanitizeAndRedact(projectNameRaw);
-	const projectName = cleanedProjectName.text.trim().slice(0, 200) || root.name;
-	const redactionApplied = args.redactionApplied || cleanedProjectName.redacted;
+	const projectName = cleanedProjectName.text.trim().slice(0, 200) || 'workspace';
+	let redactionApplied = args.redactionApplied || cleanedProjectName.redacted || gitInspection.snapshot.metadataRedacted === true;
 	const git: GitSnapshot = { ...gitInspection.snapshot };
 	const generatedAt = (options.now ?? new Date()).toISOString();
-	const document = buildHandoffDocument({ ...args, redactionApplied }, { generatedAt, git, projectName });
+	const built = buildHandoffDocument({ ...args, redactionApplied }, { generatedAt, git, projectName });
+	// A successful export must be acceptable to its own strict importer.
+	const validated = validateHandoffDocument(built);
+	const document = validated.document;
+	redactionApplied ||= validated.redactedDuringImport;
+	document.security.redactionApplied = redactionApplied;
 	const markdown = renderHandoffMarkdown(document);
 	const json = `${JSON.stringify(document, null, 2)}\n`;
+	if (Buffer.byteLength(json, 'utf8') > MAX_HANDOFF_BYTES || Buffer.byteLength(markdown, 'utf8') > MAX_HANDOFF_BYTES) {
+		throw new HandoffError('HANDOFF_TOO_LARGE', '交接内容超过 1 MiB；请精简交接信息或减少工作区改动后重试。未写入任何交接文件。');
+	}
 
 	await ensureOutputDirectory(root, output.absolute);
 	options.signal?.throwIfAborted();
@@ -154,6 +162,9 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	const warnings: string[] = [];
 	if (git.verification === 'unverified') {
 		warnings.push(git.reason ?? '无法核实 Git 信息，已在交接文件中标明为 unverified。');
+	}
+	if (git.metadataRedacted || git.files.some(file => !file.fingerprints || file.fingerprints.index === null || file.fingerprints.worktree === null)) {
+		warnings.push('部分 Git 元数据或文件指纹无法安全采集；核验可能返回 unverifiable。');
 	}
 	if (redactionApplied) {
 		warnings.push('输入内容中检测到疑似凭据，已在交接文件中脱敏；原始输入未被写入。');

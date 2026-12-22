@@ -1,6 +1,7 @@
 /** Argument normalisation, handoff document construction and strict validation. */
 import { HandoffError } from './errors.js';
 import { sanitizeAndRedact, sanitizeText } from './redact.js';
+import { sensitiveMetadata } from './fingerprint.js';
 import {
 	HANDOFF_KIND,
 	SCHEMA_VERSION,
@@ -13,6 +14,7 @@ import {
 	type TestRecord,
 	type TestResult,
 	type Verification,
+	type SchemaVersion,
 } from './types.js';
 
 const VERIFICATION_VALUES: readonly Verification[] = ['verified', 'stated', 'unverified'];
@@ -27,7 +29,7 @@ const MAX_ACCEPTANCE_ITEMS = 50;
 const MAX_PATH_LENGTH = 4_096;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const COMMIT_PATTERN = /^[0-9a-f]{7,64}$/i;
-const GIT_STATUS_PATTERN = /^[ MADRCU?!]{2}$/;
+const GIT_STATUS_PATTERN = /^[ MATDRCU?!]{2}$/;
 
 type RedactionTracker = { redacted: boolean };
 
@@ -315,11 +317,12 @@ export interface HandoffMeta {
 	projectName: string;
 }
 
-/** Construct the canonical schema 1.0 document written to handoff.json. */
+/** Construct the canonical current-schema document written to handoff.json. */
 export function buildHandoffDocument(args: NormalizedExportArgs, meta: HandoffMeta): HandoffDocument {
 	const document: HandoffDocument = {
 		kind: HANDOFF_KIND,
 		schemaVersion: SCHEMA_VERSION,
+		evidenceOrigin: 'caller_reported',
 		generatedAt: meta.generatedAt,
 		...(args.sourceAgent === undefined ? {} : { sourceAgent: args.sourceAgent }),
 		project: {
@@ -363,17 +366,20 @@ function cleanRecordedText(value: unknown, field: string, track: RedactionTracke
 	return text;
 }
 
-function validateGitFiles(value: unknown, field: string, track: RedactionTracker, code: string): GitFileChange[] {
+function validateGitFiles(value: unknown, field: string, track: RedactionTracker, code: string, version: SchemaVersion): GitFileChange[] {
 	if (!Array.isArray(value)) invalid(`${field} 必须是数组。`, code);
 	if (value.length > MAX_FILES) invalid(`${field} 条目过多（最多 ${MAX_FILES} 项）。`, code);
 	return value.map((item, index) => {
 		const itemField = `${field}[${index}]`;
 		const record = requireRecord(item, itemField, code);
-		assertKeys(record, itemField, ['path', 'status', 'staged', 'unstaged', 'untracked', 'conflicted', 'originalPath'], ['path', 'status', 'staged', 'unstaged', 'untracked', 'conflicted'], code);
+		assertKeys(record, itemField, ['path', 'status', 'staged', 'unstaged', 'untracked', 'conflicted', 'originalPath', ...(version === '1.1' ? ['fingerprints'] : [])], ['path', 'status', 'staged', 'unstaged', 'untracked', 'conflicted', ...(version === '1.1' ? ['fingerprints'] : [])], code);
 		if (typeof record.path !== 'string') invalid(`${itemField}.path 必须是字符串。`, code);
-		const pathSanitized = sanitizeText(record.path);
-		if (pathSanitized !== record.path) track.redacted = true;
-		assertSafeRecordedPath(pathSanitized, `${itemField}.path`, code);
+		assertSafeRecordedPath(record.path, `${itemField}.path`, code);
+		const rawPathSanitized = sanitizeText(record.path);
+		assertSafeRecordedPath(rawPathSanitized, `${itemField}.path`, code);
+		const pathMasked = sensitiveMetadata(record.path);
+		const pathSanitized = pathMasked ? `[REDACTED PATH ${index + 1}]` : rawPathSanitized;
+		if (pathMasked) track.redacted = true;
 		if (typeof record.status !== 'string' || !GIT_STATUS_PATTERN.test(record.status)) {
 			invalid(`${itemField}.status 必须是 Git 两字符状态码。`, code);
 		}
@@ -390,22 +396,37 @@ function validateGitFiles(value: unknown, field: string, track: RedactionTracker
 		};
 		if (record.originalPath !== undefined) {
 			if (typeof record.originalPath !== 'string') invalid(`${itemField}.originalPath 必须是字符串。`, code);
+			assertSafeRecordedPath(record.originalPath, `${itemField}.originalPath`, code);
 			const original = sanitizeText(record.originalPath);
-			if (original !== record.originalPath) track.redacted = true;
 			assertSafeRecordedPath(original, `${itemField}.originalPath`, code);
-			change.originalPath = original;
+			if (sensitiveMetadata(record.originalPath)) {
+				track.redacted = true;
+				change.originalPath = `[REDACTED ORIGINAL PATH ${index + 1}]`;
+			} else change.originalPath = original;
+		}
+		if (version === '1.1') {
+			const fingerprints = requireRecord(record.fingerprints, `${itemField}.fingerprints`, code);
+			assertKeys(fingerprints, `${itemField}.fingerprints`, ['index', 'worktree'], ['index', 'worktree'], code);
+			const validHash = (value: unknown): value is string | null =>
+				value === null || (typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
+			if (!validHash(fingerprints.index) || !validHash(fingerprints.worktree)) invalid('文件指纹必须是 SHA-256 十六进制字符串或 null。', code);
+			const masked = pathMasked || (typeof record.originalPath === 'string' && sensitiveMetadata(record.originalPath));
+			change.fingerprints = masked ? { index: null, worktree: null } : { index: fingerprints.index, worktree: fingerprints.worktree };
 		}
 		return change;
 	});
 }
 
-function validateGitSnapshot(value: unknown, track: RedactionTracker, code: string): GitSnapshot {
+function validateGitSnapshot(value: unknown, track: RedactionTracker, code: string, version: SchemaVersion): GitSnapshot {
 	const git = requireRecord(value, 'git', code);
-	assertKeys(git, 'git', ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason'], ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason'], code);
+	assertKeys(git, 'git', ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version === '1.1' ? ['metadataRedacted'] : [])], ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version === '1.1' ? ['metadataRedacted'] : [])], code);
 	if (git.verification !== 'verified' && git.verification !== 'unverified') {
 		invalid('git.verification 必须是 verified 或 unverified。', code);
 	}
 	if (typeof git.isRepository !== 'boolean') invalid('git.isRepository 必须是布尔值。', code);
+	if (version === '1.1' && typeof git.metadataRedacted !== 'boolean') invalid('git.metadataRedacted 必须是布尔值。', code);
+	const rawMetadataRedacted = git.metadataRedacted === true;
+	const metadataTrack: RedactionTracker = { redacted: false };
 	const verification = git.verification;
 	if (verification === 'unverified') {
 		if (git.isRepository !== false) invalid('git.verification 为 unverified 时，git.isRepository 应为 false。', code);
@@ -415,7 +436,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 		if (typeof git.detached !== 'boolean') invalid('git.detached 必须是布尔值。', code);
 		if (git.detached !== false) invalid('git.verification 为 unverified 时，git.detached 必须为 false。', code);
 		if (git.dirty !== null) invalid('git.verification 为 unverified 时，git.dirty 必须为 null。', code);
-		const files = validateGitFiles(git.files, 'git.files', track, code);
+		const files = validateGitFiles(git.files, 'git.files', metadataTrack, code, version);
 		if (files.length !== 0) invalid('git.verification 为 unverified 时，git.files 必须为空数组。', code);
 		if (typeof git.reason !== 'string' || git.reason.trim().length === 0) {
 			invalid('git.verification 为 unverified 时必须说明原因 git.reason。', code);
@@ -432,6 +453,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 			dirty: null,
 			files: [],
 			reason: reason.text.trim(),
+			...(version === '1.1' ? { metadataRedacted: rawMetadataRedacted } : {}),
 		};
 	}
 	if (git.isRepository !== true) invalid('git.verification 为 verified 时，git.isRepository 必须为 true。', code);
@@ -440,9 +462,10 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 		if (typeof git.branch !== 'string' || git.branch.trim().length === 0 || git.branch.length > 255) {
 			invalid('git.branch 必须是字符串或 null。', code);
 		}
-		const cleaned = sanitizeAndRedact(git.branch);
-		if (cleaned.redacted) track.redacted = true;
-		branch = cleaned.text.trim();
+		if (sensitiveMetadata(git.branch)) {
+			metadataTrack.redacted = true;
+			branch = '[REDACTED BRANCH]';
+		} else branch = git.branch;
 	}
 	let commit: string | null = null;
 	let shortCommit: string | null = null;
@@ -468,14 +491,15 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 		invalid('非 detached 且存在 Commit 时，git.branch 不能为 null。', code);
 	}
 	if (typeof git.dirty !== 'boolean') invalid('git.verification 为 verified 时，git.dirty 必须是布尔值。', code);
-	const files = validateGitFiles(git.files, 'git.files', track, code);
+	const files = validateGitFiles(git.files, 'git.files', metadataTrack, code, version);
 	if (git.dirty !== (files.length > 0)) invalid('git.dirty 与 git.files 不一致。', code);
 	if (git.reason !== null) {
 		if (typeof git.reason !== 'string') invalid('git.reason 必须是字符串或 null。', code);
 		const cleaned = sanitizeAndRedact(git.reason);
 		if (cleaned.redacted) track.redacted = true;
 	}
-	return { verification: 'verified', isRepository: true, branch, commit, shortCommit, detached: git.detached, dirty: git.dirty, files, reason: null };
+	if (metadataTrack.redacted) track.redacted = true;
+	return { verification: 'verified', isRepository: true, branch, commit, shortCommit, detached: git.detached, dirty: git.dirty, files, reason: null, ...(version === '1.1' || metadataTrack.redacted ? { metadataRedacted: rawMetadataRedacted || metadataTrack.redacted } : {}) };
 }
 
 export interface ValidatedHandoff {
@@ -489,19 +513,21 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 	const track: RedactionTracker = { redacted: false };
 	const root = requireRecord(raw, '交接文件', code);
 	if (root.kind !== HANDOFF_KIND) invalid('交接文件的 kind 必须是 "dsh-handoff-audit"。', 'INVALID_HANDOFF_KIND');
-	if (root.schemaVersion !== SCHEMA_VERSION) {
+	if (root.schemaVersion !== SCHEMA_VERSION && root.schemaVersion !== '1.0') {
 		throw new HandoffError(
 			'UNSUPPORTED_SCHEMA_VERSION',
-			`不支持的交接文件 schemaVersion：${JSON.stringify(root.schemaVersion)}；当前仅支持 "${SCHEMA_VERSION}"。`,
+			`不支持的交接文件 schemaVersion；当前支持 "1.0" 与 "${SCHEMA_VERSION}"。`,
 		);
 	}
+	const version = root.schemaVersion;
 	assertKeys(
 		root,
 		'交接文件',
-		['kind', 'schemaVersion', 'generatedAt', 'sourceAgent', 'project', 'git', 'completed', 'tests', 'incomplete', 'failedApproaches', 'blockers', 'constraints', 'nextSteps', 'security', 'verificationLegend'],
-		['kind', 'schemaVersion', 'generatedAt', 'project', 'git', 'completed', 'tests', 'incomplete', 'failedApproaches', 'blockers', 'constraints', 'nextSteps', 'security'],
+		['kind', 'schemaVersion', 'generatedAt', 'sourceAgent', 'project', 'git', 'completed', 'tests', 'incomplete', 'failedApproaches', 'blockers', 'constraints', 'nextSteps', 'security', 'verificationLegend', ...(version === '1.1' ? ['evidenceOrigin'] : [])],
+		['kind', 'schemaVersion', 'generatedAt', 'project', 'git', 'completed', 'tests', 'incomplete', 'failedApproaches', 'blockers', 'constraints', 'nextSteps', 'security', ...(version === '1.1' ? ['evidenceOrigin'] : [])],
 		code,
 	);
+	if (version === '1.1' && root.evidenceOrigin !== 'caller_reported') invalid('evidenceOrigin 必须是 caller_reported。', code);
 	if (typeof root.generatedAt !== 'string' || root.generatedAt.length > 64 || !ISO_DATE.test(root.generatedAt) || !Number.isFinite(Date.parse(root.generatedAt))) {
 		invalid('generatedAt 必须是有效的 ISO 8601 时间字符串。', code);
 	}
@@ -530,7 +556,7 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 		return { name, verification: 'stated' as const };
 	});
 
-	const git = validateGitSnapshot(root.git, track, code);
+	const git = validateGitSnapshot(root.git, track, code, version);
 	if (project.isGitRepository !== (git.verification === 'verified')) {
 		invalid('project.isGitRepository 与 git.verification 不一致。', code);
 	}
@@ -585,7 +611,8 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 
 	const document: HandoffDocument = {
 		kind: HANDOFF_KIND,
-		schemaVersion: SCHEMA_VERSION,
+		schemaVersion: version,
+		...(version === '1.1' ? { evidenceOrigin: 'caller_reported' as const } : {}),
 		generatedAt,
 		...(sourceAgent === undefined ? {} : { sourceAgent }),
 		project: {

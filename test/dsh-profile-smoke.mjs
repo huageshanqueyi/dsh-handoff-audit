@@ -105,7 +105,7 @@ try {
 	assert.equal(continued.continued, true);
 	assert.match(readFileSync(join(workspace, 'continued.txt'), 'utf8'), /continued by Agent B/);
 	const exportedDoc = JSON.parse(readFileSync(join(workspace, 'handoff', 'handoff.json'), 'utf8'));
-	assert.equal(exportedDoc.schemaVersion, '1.0');
+	assert.equal(exportedDoc.schemaVersion, '1.1');
 
 	const removeOutput = runCli(['plugin', '--profile', profileName, 'remove', 'dsh-handoff-audit']);
 	installed = false;
