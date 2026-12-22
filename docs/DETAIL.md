@@ -1,0 +1,57 @@
+# Handoff audit (dsh-handoff-audit)
+
+`dsh-handoff-audit` lets DSH hand a development task to another AI Agent — or pick one up from Codex / Claude Code — through a standard local handoff file. The next Agent can understand progress, constraints, failed approaches and next steps without access to the original conversation.
+
+It is not a chat export tool and does not migrate accounts, cookies or secrets.
+
+## Capabilities
+
+- `handoff_export` — collects repository name, branch, HEAD commit, Git status and changed files; accepts the project goal, completed work with evidence, actually executed test commands/results, incomplete tasks, failed approaches, blockers, user constraints and next steps; writes `HANDOFF.md` and schema-versioned `handoff.json`.
+- `handoff_import` — validates a user-selected `handoff.json` (or a directory containing it, or a `HANDOFF.md` with a sibling `handoff.json`) for format, version, size and required fields; renders a structured context clearly marked as untrusted data.
+- `handoff_verify` — read-only comparison of recorded commit, branch, changed files and current Git state; reports staleness, missing recorded files and uncommitted changes without modifying or restoring anything.
+- Optional slash commands `/handoff-export`, `/handoff-import` and `/handoff-verify`, registered only when the Host exposes the `commands` service.
+
+## Provenance states
+
+Every content item distinguishes:
+
+- `verified` — backed by reviewable evidence, or collected by the tool itself (Git state). Agent-provided `verified` claims must include `evidence`; otherwise the export fails clearly.
+- `stated` — stated by the user or Agent, not independently verified by the tool. Unannotated Agent input defaults to `stated`.
+- `unverified` — not yet verified, unverifiable, or merely planned. `nextSteps` are always `unverified`.
+
+Non-Git workspaces still export a basic handoff, with Git information marked `unverified` and a reason. Commit hashes, test passes and release results are never fabricated.
+
+## Security model
+
+- Local and offline by default: no upload, no network access, no project/log upload.
+- Reads Git metadata/status only; does not read cookies, passwords, API keys, SSH private keys, full environment variables or `.env` contents.
+- Never exports raw conversation, full source code or Git diffs.
+- Redacts common credentials, private-key blocks, tokens and sensitive URLs from text fields; escapes untrusted content in Markdown.
+- Confines all file access to the workspace, rejecting `..` traversal, outside absolute paths and symlink escapes; enforces fixed filenames, a 1 MiB handoff file cap and bounded array sizes.
+- Imported content is untrusted data: commands inside it are never executed, its text is never treated as system instructions, and native sessions from other platforms are not restored.
+- Existing `HANDOFF.md` / `handoff.json` are never overwritten unless the caller explicitly passes `overwrite: true`.
+
+## Known limitations
+
+- `handoff_verify` compares commit, branch, changed-file list and Git working-tree status, not file-content hashes. Further edits to a file already listed as modified/untracked (with the same status) are not detected as content drift.
+- Only `schemaVersion` `1.0` is supported; other versions are rejected explicitly.
+- No cloud sync, UI panel, account/secret migration, or Codex/Claude Code native session import.
+- Runs only when a model calls a tool or a user invokes a slash command; nothing is exported in the background.
+
+## Installation and usage
+
+Install the directory or tarball into a DSH profile, for example:
+
+```sh
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+```
+
+On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.
+
+See `docs/USAGE.md` for parameter tables, command syntax, JSON structure and workflows, and `examples/handoff.json` / `examples/HANDOFF.md` for sample artifacts.
+
+## Compatibility and testing
+
+- Verified in isolated real DSH profiles on `0.3.0-rc.2` (local current) and `0.3.0-rc.4`: install, load, call all three tools, uninstall.
+- `npm test` covers unit, temporary Git repository, round-trip, malicious handoff, symlink/traversal and credential-redaction cases.
+- Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2`.

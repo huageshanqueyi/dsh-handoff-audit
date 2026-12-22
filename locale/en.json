@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent handoff audit",
+    "description": "Export, import and read-only verify development handoff files across DSH, Codex and Claude Code, with provenance states and staleness checks.",
+    "detail": "docs/DETAIL.md"
+  }
+}

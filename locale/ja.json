@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent ハンドオフ監査",
+    "description": "DSH・Codex・Claude Code 間で開発タスクのハンドオフファイルを出力・取り込み・読み取り専用で検証します。",
+    "detail": "docs/DETAIL.ja.md"
+  }
+}

@@ -1,0 +1,179 @@
+/**
+ * Smoke test against an actually installed DeepSeek Harness package.
+ *
+ * Usage: node test/dsh-host-smoke.mjs <prefix-with-@deepseek-ai/dsh-installed>
+ * Example: npm run test:dsh -- .scratch/dsh-rc4
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as plugin from '../lib/index.js';
+import { baseExportArgs, cleanup, commitAll, initRepo, makeTempDir } from './helpers.mjs';
+
+const prefix = process.argv[2];
+assert.ok(prefix, 'Usage: node test/dsh-host-smoke.mjs <DSH npm install prefix>');
+const fromPrefix = createRequire(join(resolve(prefix), 'package.json'));
+const fromDsh = createRequire(fromPrefix.resolve('@deepseek-ai/dsh/package.json'));
+const load = (name) => import(pathToFileURL(fromDsh.resolve(name)).href);
+
+const [
+	{ Context },
+	{ default: SessionData },
+	{ default: SessionProjection },
+	{ default: SystemPrompt },
+	{ default: Tools },
+	nativeTools,
+	{ default: CommandRuntime },
+] = await Promise.all([
+	'@deepseek-ai/cordis',
+	'@deepseek-ai/dsh-session-data-persisted',
+	'@deepseek-ai/dsh-session-projection',
+	'@deepseek-ai/dsh-system-prompt',
+	'@deepseek-ai/dsh-tools',
+	'@deepseek-ai/dsh-tool-registry-native',
+	'@deepseek-ai/dsh-commands',
+].map(load));
+
+const version = fromPrefix('@deepseek-ai/dsh/package.json').version;
+const workspace = makeTempDir('host');
+const previousCwd = process.cwd();
+
+initRepo(workspace, 'main');
+mkdirSync(join(workspace, 'src'));
+writeFileSync(join(workspace, 'src', 'index.ts'), 'export const value = 1;\r\n');
+commitAll(workspace, 'host smoke initial');
+writeFileSync(join(workspace, 'src', 'index.ts'), 'export const value = 2;\r\n');
+writeFileSync(join(workspace, '中文 文件.txt'), '未跟踪文件\r\n');
+process.chdir(workspace);
+
+let callCounter = 0;
+async function callTool(ctx, name, args) {
+	const batch = await ctx.tools.execute({
+		calls: [{ type: 'tool-call', id: `call-${++callCounter}`, name, arguments: JSON.stringify(args) }],
+		signal: AbortSignal.timeout(30_000),
+	});
+	assert.equal(batch.results.length, 1);
+	return batch.results[0].result;
+}
+
+function textOf(result) {
+	return result.content.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
+}
+
+const ctx = new Context();
+try {
+	await ctx.plugin(SessionData);
+	await ctx.plugin(SessionProjection);
+	await ctx.plugin(SystemPrompt);
+	await ctx.plugin(Tools);
+	await ctx.plugin(nativeTools);
+	await ctx.plugin(CommandRuntime);
+
+	// Standalone command test: provide the optional working-directory service
+	// so the command resolves the same workspace the tools use.
+	ctx.provide('workingDirectory', { ensure: async () => workspace });
+
+	const first = ctx.plugin(plugin);
+	await first;
+
+	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+		assert.ok(ctx.tools.get(name), `${name} is registered on the real DSH tool registry`);
+	}
+	const descriptors = ctx.commands.list({});
+	assert.deepEqual(
+		descriptors.map((item) => item.name).sort(),
+		['handoff-export', 'handoff-import', 'handoff-verify'],
+		'optional slash commands are registered when the commands service exists',
+	);
+
+	// 1. handoff_export through the real tool registry pipeline.
+	const exported = await callTool(ctx, 'handoff_export', baseExportArgs({ outputDir: 'handoff' }));
+	assert.equal(exported.isError, false, textOf(exported));
+	assert.equal(exported.value.ok, true);
+	assert.equal(exported.value.gitVerification, 'verified');
+	assert.equal(exported.value.jsonPath, 'handoff/handoff.json');
+	assert.match(textOf(exported), /已导出 Agent 交接文件/);
+	const doc = JSON.parse(readFileSync(join(workspace, 'handoff', 'handoff.json'), 'utf8'));
+	assert.equal(doc.schemaVersion, '1.0');
+	assert.ok(doc.git.files.some((file) => file.path === 'src/index.ts'));
+	assert.ok(doc.git.files.some((file) => file.path === '中文 文件.txt'));
+	assert.equal(doc.git.files.some((file) => file.path.startsWith('handoff/')), false);
+
+	// 2. handoff_import through the real tool registry pipeline.
+	const imported = await callTool(ctx, 'handoff_import', { filePath: 'handoff' });
+	assert.equal(imported.isError, false, textOf(imported));
+	assert.equal(imported.value.untrusted, true);
+	assert.equal(imported.value.verification, 'not_run');
+	assert.match(imported.value.context, /不可信数据/);
+	assert.match(textOf(imported), /不可信数据/);
+
+	// 3. handoff_verify through the real tool registry pipeline.
+	const verified = await callTool(ctx, 'handoff_verify', { filePath: 'handoff/handoff.json' });
+	assert.equal(verified.isError, false, textOf(verified));
+	assert.equal(verified.value.verdict, 'current', JSON.stringify(verified.value.staleReasons));
+	assert.ok(verified.value.warnings.some((warning) => warning.includes('未提交改动')));
+	assert.match(textOf(verified), /交接核验报告/);
+	assert.match(textOf(verified), /未修改或还原任何文件/);
+
+	// 4. Error path must be a structured tool error, not silence.
+	const failed = await callTool(ctx, 'handoff_export', { projectGoal: 'x', outputDir: '../escape' });
+	assert.equal(failed.isError, true);
+	assert.match(textOf(failed), /PATH_TRAVERSAL|\.\./);
+
+	// 5. Slash command execution uses the real commands service and handler.
+	const events = [];
+	const fakeAgent = { session: { append: (type, data) => events.push({ type, data }) } };
+	const commandExecution = await ctx.commands.execute(
+		fakeAgent,
+		`/handoff-export ${JSON.stringify({ projectGoal: '斜杠指令导出', outputDir: 'cmd-out' })}`,
+		[],
+		AbortSignal.timeout(30_000),
+	);
+	assert.ok(commandExecution, 'the real commands service resolves /handoff-export');
+	assert.equal(commandExecution.result.kind, 'success', commandExecution.result.text);
+	assert.ok(readFileSync(join(workspace, 'cmd-out', 'handoff.json'), 'utf8').includes('斜杠指令导出'));
+	assert.deepEqual(events.map((event) => event.type), ['command/run', 'command/done']);
+
+	const importCommand = await ctx.commands.execute(
+		fakeAgent,
+		'/handoff-import handoff/handoff.json',
+		[],
+		AbortSignal.timeout(30_000),
+	);
+	assert.equal(importCommand?.result.kind, 'success', importCommand?.result.text);
+	assert.match(importCommand.result.text, /不可信数据/);
+	const verifyCommand = await ctx.commands.execute(
+		fakeAgent,
+		'/handoff-verify "handoff/handoff.json"',
+		[],
+		AbortSignal.timeout(30_000),
+	);
+	assert.equal(verifyCommand?.result.kind, 'success', verifyCommand?.result.text);
+	assert.match(verifyCommand.result.text, /交接核验报告/);
+
+	// 6. Unload and reload: tools and commands disappear and return cleanly.
+	await first.dispose();
+	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+		assert.equal(ctx.tools.get(name), undefined, `${name} is removed on plugin unload`);
+	}
+	assert.equal(ctx.commands.find(fakeAgent, 'handoff-export'), undefined, 'slash command is removed on plugin unload');
+
+	const again = ctx.plugin(plugin);
+	await again;
+	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+		assert.ok(ctx.tools.get(name), `${name} is registered again after reload`);
+	}
+	assert.ok(ctx.commands.find(fakeAgent, 'handoff-export'));
+	const exportedAgain = await callTool(ctx, 'handoff_export', baseExportArgs({ outputDir: 'handoff-again' }));
+	assert.equal(exportedAgain.isError, false, textOf(exportedAgain));
+	await again.dispose();
+	assert.equal(ctx.tools.get('handoff_export'), undefined);
+} finally {
+	process.chdir(previousCwd);
+	await ctx.fiber.dispose();
+	cleanup(workspace);
+}
+
+console.log(`DSH ${version}: real Host tools, slash commands, unload and reload passed.`);

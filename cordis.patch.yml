@@ -1,0 +1,5 @@
+# 由本插件自带的注册片段：安装后自动挂到 DSH 插件树。
+# id 用于配置引用，name 必须等于 package.json 的 name。
+- insert:
+    - id: handoff-audit
+      name: dsh-handoff-audit

@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to `dsh-handoff-audit` are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+this project uses [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-22
+
+### Added
+
+- Named `dsh-handoff-audit` (renamed from the working title `dsh-agent-handoff`)
+  to avoid colliding with the already-published npm package
+  `dsh-agent-handoff`.
+- DSH Host plugin exposing three model-facing tools:
+  - `handoff_export` — collects project, Git and workspace state and writes
+    `HANDOFF.md` + `handoff.json` (schema `1.0`).
+  - `handoff_import` — validates a user-selected handoff file and renders a
+    clearly labelled untrusted context for the next Agent.
+  - `handoff_verify` — read-only comparison of recorded Commit, branch, changed
+    files and current working tree.
+- Optional human slash commands `/handoff-export`, `/handoff-import` and
+  `/handoff-verify`, registered only when the Host provides the `commands`
+  service.
+- Three-state provenance for every piece of information: `verified`, `stated`
+  and `unverified`, with export-time enforcement that `verified` claims carry
+  evidence.
+- Local-only operation; no network access, no upload, no full environment or
+  credential-file reading.
+- Credential and sensitive-URL redaction for text fields; Markdown escaping for
+  untrusted content; path confinement with directory-traversal and symlink
+  rejection; bounded file sizes and array counts.
+- Default no-overwrite behavior with explicit `overwrite: true` opt-in.
+- TypeScript build, `node:test` unit/integration suite, real DSH host smoke
+  test, real isolated-profile install/call/uninstall test, example handoff
+  artifacts, localized README and detail/usage docs, GitHub Actions CI and
+  release packaging workflow.
+- Isolated-profile test boots two independent DSH processes: Agent A exports,
+  Agent B imports, verifies, completes the next step from the imported context
+  and verifies that the workspace is now stale.
+
+### Compatibility
+
+- Tested against DeepSeek Harness `0.3.0-rc.2` (local current) and
+  `0.3.0-rc.4`.
+- `engines.dsh`: `^0.3.0-rc.2`.

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent 交接审计",
+    "description": "在 DSH、Codex 与 Claude Code 之间导出、导入并只读核验开发任务交接文件，强调来源标注与过期检测。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

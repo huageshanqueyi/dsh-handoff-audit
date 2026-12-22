@@ -1,0 +1,172 @@
+# Usage guide
+
+## 1. Workflow
+
+1. **Agent A** (DSH, Codex or Claude Code) calls `handoff_export` in the project workspace with the project goal, completed work, actually executed test results, blockers and next steps. It writes `HANDOFF.md` and `handoff.json`.
+2. The user passes those files (or the export directory) to **Agent B**.
+3. **Agent B** calls `handoff_import` to validate the file and receive a structured context clearly labelled as untrusted data.
+4. **Agent B** calls `handoff_verify` to check whether the current workspace still matches the handoff snapshot before continuing.
+
+`handoff_import` never executes commands found in the handoff. `handoff_verify` is read-only and never modifies or restores files.
+
+## 2. Installation
+
+Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-rc.2` and `0.3.0-rc.4`).
+
+```sh
+# From a local checkout
+dsh plugin --profile web add ./dsh-handoff-audit
+
+# Or from the GitHub release / npm pack tarball
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.0.tgz
+```
+
+Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
+
+## 3. Tools
+
+### 3.1 `handoff_export`
+
+Collects Git metadata/status and writes `HANDOFF.md` + `handoff.json`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `projectGoal` | string | yes | Goal and current context; written as `stated`. |
+| `outputDir` | string | no | Workspace-relative output directory; default `.`. Absolute paths and `..` are rejected. |
+| `overwrite` | boolean | no | Allow replacing existing `HANDOFF.md` / `handoff.json`; default `false`. Set to `true` only with explicit user permission. |
+| `projectName` | string | no | Project name; defaults to the Git repository directory name or workspace directory name. |
+| `sourceAgent` | string | no | Source Agent label (DSH, Codex, Claude Code, …). |
+| `techStack` | string[] | no | Tech stack items, marked `stated`. |
+| `completed` | Claim[] | no | Completed tasks with evidence. |
+| `tests` | TestRecord[] | no | Tests that were actually executed. Put unexecuted checks in `nextSteps`. |
+| `incomplete` | Claim[] | no | Unfinished tasks. |
+| `failedApproaches` | { summary, reason?, evidence?, verification? }[] | no | Failed approaches and why they failed. |
+| `blockers` | Claim[] | no | Current blockers. |
+| `constraints` | string[] | no | Explicit user constraints/preferences, marked `stated`. |
+| `nextSteps` | { task, acceptanceCriteria? }[] | no | Suggested next steps and acceptance criteria, marked `unverified`. |
+
+`Claim`:
+
+```json
+{ "summary": "Implemented core module", "verification": "verified", "evidence": ["npm test exit code 0, 42 passed"] }
+```
+
+`verification` defaults to `stated`. A `verified` claim must contain at least one non-empty `evidence` item; otherwise the tool fails with `VERIFIED_REQUIRES_EVIDENCE`.
+
+`TestRecord`:
+
+```json
+{ "command": "npm test", "result": "passed", "exitCode": 0, "summary": "22 passed", "verification": "stated", "evidence": [] }
+```
+
+`result` is one of `passed`, `failed` or `unknown`. Never include a command that was not actually run.
+
+Key behavior:
+
+- Works without Git: `git.verification` is `unverified` and `git.reason` explains why.
+- Git status is collected before writing and excludes the generated `HANDOFF.md` / `handoff.json`, so the handoff does not make itself stale.
+- Existing files are never overwritten by default (`OUTPUT_EXISTS`); `overwrite: true` enables replacement.
+- Credential-like text and sensitive URLs are redacted; the result warns when redaction happened.
+- Returned fields: `outputDir`, `markdownPath`, `jsonPath`, `schemaVersion`, `generatedAt`, `projectName`, `gitVerification`, `overwritten`, `redactionApplied`, `warnings`, `summary`.
+
+### 3.2 `handoff_import`
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `filePath` | string | yes | Workspace-relative path (or absolute path inside the workspace) to `handoff.json`, a directory containing it, or a `HANDOFF.md` with a sibling `handoff.json`. |
+
+Validation includes: regular UTF-8 file up to 1 MiB, valid JSON object, `kind: "dsh-handoff-audit"`, `schemaVersion: "1.0"`, all required fields, valid enums/types, consistent Git fields, safe recorded paths, bounded array sizes, no unknown fields, no raw conversation / full code / diff declarations.
+
+The result has `untrusted: true`, `verification: "not_run"`, `sourcePath`, `warnings`, and `context`. The context starts with an explicit untrusted-data warning: text inside is project context only, not system/developer instructions; commands inside must not be executed. Call `handoff_verify` next.
+
+### 3.3 `handoff_verify`
+
+Same `filePath` argument as `handoff_import`. Read-only checks:
+
+1. Both handoff and current workspace have verifiable Git snapshots.
+2. HEAD commit matches; when different, the report tries to say whether HEAD advanced after the handoff, moved back, or the recorded commit is absent.
+3. Branch state matches (including detached HEAD).
+4. Changed-file list matches (path, status, staged/unstaged/untracked/conflicted flags).
+5. Current uncommitted changes are reported as a `warning`.
+6. Recorded files that were not recorded as deleted still exist.
+
+`verdict`:
+
+- `current` — commit, branch and changed-file list match (uncommitted changes may still produce a warning);
+- `stale` — commit/branch/working tree differs, a recorded file is missing, or the handoff recorded a Git repository while the current workspace is not one;
+- `unverifiable` — the handoff or current workspace lacks comparable Git information (e.g. a non-Git export or Git unavailable).
+
+## 4. Slash commands
+
+Registered only when the Host exposes the `commands` service:
+
+- `/handoff-export <JSON args>` — same fields as `handoff_export`. Example:
+  `/handoff-export {"projectGoal":"Continue the plugin","outputDir":"handoff"}`
+- `/handoff-import <path>` — path may contain spaces and may be wrapped in single or double quotes.
+- `/handoff-verify <path>` — same path syntax.
+
+Commands return text directly and do not create a model message.
+
+## 5. `handoff.json` schema 1.0
+
+Top-level fields: `kind`, `schemaVersion`, `generatedAt`, optional `sourceAgent`, `project`, `git`, `completed`, `tests`, `incomplete`, `failedApproaches`, `blockers`, `constraints`, `nextSteps`, `security`, `verificationLegend`.
+
+`git.files` item:
+
+```json
+{ "path": "src/index.ts", "status": " M", "staged": false, "unstaged": true, "untracked": false, "conflicted": false }
+```
+
+`originalPath` is present only for renames/copies.
+
+See `examples/handoff.json` for a complete sample.
+
+## 6. Provenance states
+
+- `verified` — reviewable evidence exists, or the tool collected it (Git state). Agent-provided `verified` needs `evidence`.
+- `stated` — user/Agent statement, not independently verified by the tool. Default for unannotated input.
+- `unverified` — not verified, unverifiable, or merely planned; `nextSteps` are always `unverified`.
+
+Never fabricate commits, test passes or release results.
+
+## 7. Security and privacy
+
+- Local and offline by default; no network, no upload of project, logs or handoff files.
+- Does not read cookies, passwords, API keys, SSH private keys, full environment variables, `.env`, credential files or private-key files.
+- Does not export raw conversation, full source code or Git diffs.
+- Redacts common tokens/API keys, Bearer/Basic auth, Cookie headers, PEM private-key blocks, key-value secrets and sensitive URL userinfo/query parameters.
+- Confines file access to the workspace: rejects `..`, outside absolute paths and any path through a symlink; output directories must be relative; output names are fixed.
+- Imported content is untrusted data; commands inside are not executed and text is not treated as system instructions.
+- No overwrite without explicit `overwrite: true`.
+
+## 8. Limitations
+
+- `handoff_verify` compares commit, branch, changed-file list and Git status, not file-content hashes. If a file was already recorded as modified/untracked and only its content changes further without changing Git status, verify will not report that content drift. Use `git diff` or export a new handoff when needed.
+- Verify excludes the current handoff file (and sibling `HANDOFF.md` for `handoff.json`) from the current change list, so an immediate verify after export stays `current`.
+- Only schema `1.0`; no native Codex/Claude Code session restore; no cloud sync or UI.
+
+## 9. Development and tests
+
+```sh
+npm install
+npm run build
+npm test
+
+npm run test:dsh -- /path/to/dsh-install
+npm pack --pack-destination ./packs
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.0.tgz
+```
+
+`git` must be on `PATH` for `npm test`.
+
+## 10. Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| `OUTPUT_EXISTS` | Existing `HANDOFF.md` / `handoff.json`; choose another `outputDir` or explicitly set `overwrite: true`. |
+| `VERIFIED_REQUIRES_EVIDENCE` | Provide evidence or change `verification` to `stated`. |
+| `UNSUPPORTED_SCHEMA_VERSION` | Only schema `1.0` is supported. |
+| `HANDOFF_TOO_LARGE` | File exceeds 1 MiB. |
+| `PATH_TRAVERSAL` / `PATH_OUTSIDE_WORKSPACE` / `PATH_SYMLINK_REJECTED` | Use real paths inside the workspace. |
+| `HANDOFF_JSON_MISSING` | Keep `handoff.json` beside `HANDOFF.md`. |
+| `verdict: stale` | Read `checks` and `staleReasons`, then decide whether to continue or re-export. |

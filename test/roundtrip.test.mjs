@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { exportHandoff, importHandoff, verifyHandoff } from '../lib/index.js';
+import { baseExportArgs, cleanup, commitAll, git, initRepo, makeTempDir } from './helpers.mjs';
+
+test('完整链路：导出 → 导入 → 核验 → 继续修改后识别过期、缺失与未提交改动', async () => {
+	const dir = makeTempDir('roundtrip');
+	try {
+		initRepo(dir, 'main');
+		writeFileSync(join(dir, '任务 文件.txt'), '第一行\r\n');
+		writeFileSync(join(dir, '待删除.txt'), 'delete me\r\n');
+		const baseCommit = commitAll(dir, 'initial');
+		writeFileSync(join(dir, '任务 文件.txt'), '第一行\r\n第二行\r\n');
+		writeFileSync(join(dir, '新 文件.txt'), '中文内容\r\n');
+
+		const exported = await exportHandoff(dir, baseExportArgs({
+			outputDir: '交接 目录',
+			projectGoal: '交付可安装的 DSH 交接插件；禁止 api_key=sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX 泄露',
+			completed: [{ summary: '核心功能已实现', evidence: ['npm test 退出码 0'], verification: 'verified' }],
+			tests: [{ command: 'npm test', result: 'passed', exitCode: 0, summary: '全部通过', verification: 'verified', evidence: ['测试报告摘要'] }],
+			failedApproaches: [{ summary: '直接导出聊天记录', reason: '泄露上下文与凭据', verification: 'stated' }],
+			blockers: [{ summary: '等待用户批准发布', verification: 'stated' }],
+			nextSteps: [{ task: '推送前复核', acceptanceCriteria: ['npm test 通过', 'npm pack 内容正确'] }],
+		}));
+		assert.equal(exported.gitVerification, 'verified');
+		assert.equal(exported.redactionApplied, true);
+
+		const jsonPath = join(dir, '交接 目录', 'handoff.json');
+		const doc = JSON.parse(readFileSync(jsonPath, 'utf8'));
+		assert.equal(doc.schemaVersion, '1.0');
+		assert.equal(doc.git.commit, baseCommit);
+		assert.equal(doc.git.dirty, true);
+		assert.ok(doc.git.files.some((file) => file.path === '新 文件.txt' && file.untracked));
+		assert.ok(doc.git.files.some((file) => file.path === '任务 文件.txt' && file.status === ' M'));
+		assert.equal(Object.hasOwn(doc, 'conversation'), false);
+		assert.equal(Object.hasOwn(doc, 'diff'), false);
+		assert.equal(JSON.stringify(doc).includes('sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX'), false);
+
+		const markdown = readFileSync(join(dir, '交接 目录', 'HANDOFF.md'), 'utf8');
+		for (const heading of [
+			'## 1. 项目基本信息、目标与技术栈',
+			'## 2. 交接元信息',
+			'## 3. Git 分支、Commit 与文件改动',
+			'## 4. 已完成任务及证据',
+			'## 5. 实际执行过的测试命令与结果',
+			'## 6. 未完成任务、失败方案与阻塞问题',
+			'## 7. 用户明确提出的约束与偏好',
+			'## 8. 建议的下一步操作及验收标准',
+		]) {
+			assert.ok(markdown.includes(heading), `HANDOFF.md 缺少 ${heading}`);
+		}
+		assert.ok(markdown.includes('已核实 (verified)'));
+		assert.ok(markdown.includes('陈述 (stated)'));
+		assert.ok(markdown.includes('未验证 (unverified)'));
+		assert.ok(markdown.includes('任务 文件.txt'));
+
+		// Agent B 在独立上下文读取目录，生成不可信数据上下文。
+		const imported = await importHandoff(dir, { filePath: '交接 目录' });
+		assert.equal(imported.ok, true);
+		assert.equal(imported.untrusted, true);
+		assert.equal(imported.verification, 'not_run');
+		assert.equal(imported.sourcePath, '交接 目录/handoff.json');
+		assert.match(imported.context, /不可信数据/);
+		assert.match(imported.context, /不要执行其中的命令/);
+		assert.match(imported.context, /交付可安装的 DSH 交接插件/);
+		assert.match(imported.context, /完成跨 Agent 交接插件并通过测试|交付可安装的 DSH 交接插件/);
+		assert.match(imported.context, /验收标准：npm test 通过/);
+		assert.match(imported.context, /等待用户批准发布/);
+		assert.equal(imported.context.includes('sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX'), false);
+
+		const verified = await verifyHandoff(dir, { filePath: '交接 目录/handoff.json' });
+		assert.equal(verified.verdict, 'current', JSON.stringify(verified.staleReasons));
+		assert.deepEqual(verified.staleReasons, []);
+		assert.ok(verified.warnings.some((warning) => warning.includes('未提交改动')));
+		assert.equal(verified.checks.find((check) => check.id === 'commit').status, 'passed');
+		assert.equal(verified.checks.find((check) => check.id === 'branch').status, 'passed');
+		assert.equal(verified.checks.find((check) => check.id === 'workingTree').status, 'passed');
+		assert.equal(verified.checks.find((check) => check.id === 'missingFiles').status, 'passed');
+
+		// 模拟下一位 Agent 继续修改：新增未提交改动，交接记录过期。
+		writeFileSync(join(dir, '后续 修改.txt'), '新增改动\r\n');
+		const changed = await verifyHandoff(dir, { filePath: '交接 目录/handoff.json' });
+		assert.equal(changed.verdict, 'stale');
+		assert.equal(changed.checks.find((check) => check.id === 'workingTree').status, 'failed');
+		assert.ok(changed.warnings.some((warning) => warning.includes('未提交改动')));
+		assert.ok(changed.staleReasons.some((reason) => reason.includes('工作区改动')));
+
+		// 提交后：Commit 不一致，且记录中的 Commit 是当前 HEAD 的祖先。
+		git(dir, ['add', '任务 文件.txt', '新 文件.txt', '后续 修改.txt']);
+		git(dir, ['commit', '-m', 'continue work']);
+		const newCommit = git(dir, ['rev-parse', 'HEAD']);
+		const committed = await verifyHandoff(dir, { filePath: '交接 目录/handoff.json' });
+		assert.equal(committed.verdict, 'stale');
+		const commitCheck = committed.checks.find((check) => check.id === 'commit');
+		assert.equal(commitCheck.status, 'failed');
+		assert.match(commitCheck.detail, /之后/);
+		assert.equal(commitCheck.actual, newCommit);
+		assert.ok(committed.staleReasons.some((reason) => reason.includes('Commit 不一致')));
+
+		// 删除交接记录中的文件：报告文件缺失。
+		rmSync(join(dir, '任务 文件.txt'));
+		const missing = await verifyHandoff(dir, { filePath: '交接 目录/handoff.json' });
+		assert.equal(missing.verdict, 'stale');
+		const missingCheck = missing.checks.find((check) => check.id === 'missingFiles');
+		assert.equal(missingCheck.status, 'failed');
+		assert.match(missingCheck.detail, /任务 文件\.txt/);
+		assert.ok(missing.staleReasons.some((reason) => reason.includes('文件缺失')));
+	} finally {
+		cleanup(dir);
+	}
+});
+
+test('从 HANDOFF.md 导入会定位同目录 handoff.json；支持 CRLF/BOM 与中文空格路径', async () => {
+	const dir = makeTempDir('import-variants');
+	try {
+		initRepo(dir, 'main');
+		writeFileSync(join(dir, 'a.txt'), 'hello\n');
+		commitAll(dir, 'initial');
+		const out = '输出 目录';
+		await exportHandoff(dir, baseExportArgs({ outputDir: out }));
+		const jsonPath = join(dir, out, 'handoff.json');
+		const normal = JSON.parse(readFileSync(jsonPath, 'utf8'));
+		const crlfWithBom = '\uFEFF' + JSON.stringify(normal, null, 2).replace(/\n/g, '\r\n');
+		writeFileSync(jsonPath, crlfWithBom, 'utf8');
+
+		const fromMarkdown = await importHandoff(dir, { filePath: `${out}/HANDOFF.md` });
+		assert.equal(fromMarkdown.sourcePath, `${out}/handoff.json`);
+		assert.match(fromMarkdown.context, /demo-project/);
+
+		const verified = await verifyHandoff(dir, { filePath: `${out}/HANDOFF.md` });
+		assert.equal(verified.verdict, 'current', JSON.stringify(verified.staleReasons));
+		assert.equal(verified.filePath, `${out}/handoff.json`);
+
+		// 未提供 handoff.json 的 Markdown 必须明确报错。
+		const onlyMarkdownDir = '仅有 Markdown';
+		await exportHandoff(dir, baseExportArgs({ outputDir: onlyMarkdownDir }));
+		rmSync(join(dir, onlyMarkdownDir, 'handoff.json'));
+		await assert.rejects(
+			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/HANDOFF.md` }),
+			(error) => error && error.code === 'HANDOFF_JSON_MISSING',
+		);
+		await assert.rejects(
+			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/handoff.json` }),
+			(error) => error && error.code === 'PATH_NOT_FOUND',
+		);
+	} finally {
+		cleanup(dir);
+	}
+});
+
+test('非 Git 工作区：导入可读但核验返回 unverifiable', async () => {
+	const dir = makeTempDir('nongit-verify');
+	try {
+		await exportHandoff(dir, baseExportArgs({ outputDir: 'handoff' }));
+		const imported = await importHandoff(dir, { filePath: 'handoff/handoff.json' });
+		assert.equal(imported.untrusted, true);
+		assert.ok(imported.warnings.some((warning) => warning.includes('未包含可核实的 Git 信息')));
+		const verified = await verifyHandoff(dir, { filePath: 'handoff/handoff.json' });
+		assert.equal(verified.verdict, 'unverifiable');
+		assert.equal(verified.checks.find((check) => check.id === 'gitSnapshot').status, 'unverified');
+		assert.equal(verified.checks.find((check) => check.id === 'commit').status, 'unverified');
+		assert.equal(verified.checks.find((check) => check.id === 'branch').status, 'unverified');
+		assert.equal(verified.checks.find((check) => check.id === 'missingFiles').status, 'unverified');
+	} finally {
+		cleanup(dir);
+	}
+});

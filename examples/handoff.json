@@ -1,0 +1,140 @@
+{
+  "kind": "dsh-handoff-audit",
+  "schemaVersion": "1.0",
+  "generatedAt": "2026-12-22T08:00:00.000Z",
+  "sourceAgent": "DSH",
+  "project": {
+    "name": "demo-notes-app",
+    "isGitRepository": true,
+    "goal": {
+      "text": "为 Markdown 笔记应用增加自动保存与冲突提示，保持现有 UI 不变。",
+      "verification": "stated"
+    },
+    "techStack": [
+      {
+        "name": "TypeScript",
+        "verification": "stated"
+      },
+      {
+        "name": "Node.js",
+        "verification": "stated"
+      },
+      {
+        "name": "Vite",
+        "verification": "stated"
+      }
+    ]
+  },
+  "git": {
+    "verification": "verified",
+    "isRepository": true,
+    "branch": "main",
+    "commit": "a66e701823a5b441050091aea065e9d6038205da",
+    "shortCommit": "a66e701",
+    "detached": false,
+    "dirty": true,
+    "files": [
+      {
+        "path": "src/editor.ts",
+        "status": " M",
+        "staged": false,
+        "unstaged": true,
+        "untracked": false,
+        "conflicted": false
+      },
+      {
+        "path": "src/todo.md",
+        "status": "??",
+        "staged": false,
+        "unstaged": false,
+        "untracked": true,
+        "conflicted": false
+      }
+    ],
+    "reason": null
+  },
+  "completed": [
+    {
+      "summary": "实现自动保存草稿的本地存储适配层",
+      "verification": "verified",
+      "evidence": [
+        "src/storage.ts 中存在 saveDraft 实现"
+      ]
+    },
+    {
+      "summary": "初步梳理冲突提示交互",
+      "verification": "stated",
+      "evidence": []
+    }
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "passed",
+      "exitCode": 0,
+      "summary": "12 项单元测试通过",
+      "verification": "stated",
+      "evidence": []
+    }
+  ],
+  "incomplete": [
+    {
+      "summary": "自动保存失败时的重试队列尚未实现",
+      "verification": "stated",
+      "evidence": []
+    }
+  ],
+  "failedApproaches": [
+    {
+      "summary": "尝试用整页刷新触发保存",
+      "reason": "会丢失编辑焦点并破坏撤销栈",
+      "verification": "stated",
+      "evidence": []
+    }
+  ],
+  "blockers": [
+    {
+      "summary": "等待产品确认冲突提示文案",
+      "verification": "unverified",
+      "evidence": []
+    }
+  ],
+  "constraints": [
+    {
+      "text": "不要改动现有键盘快捷键",
+      "verification": "stated"
+    },
+    {
+      "text": "不要引入新的运行时依赖",
+      "verification": "stated"
+    }
+  ],
+  "nextSteps": [
+    {
+      "task": "实现重试队列并接入编辑状态",
+      "acceptanceCriteria": [
+        "离线 30 秒内恢复后自动重试",
+        "npm test 全部通过"
+      ],
+      "verification": "unverified"
+    },
+    {
+      "task": "补充冲突提示的组件测试",
+      "acceptanceCriteria": [
+        "覆盖保存失败、重试成功、用户放弃三类场景"
+      ],
+      "verification": "unverified"
+    }
+  ],
+  "security": {
+    "redactionApplied": false,
+    "rawConversationIncluded": false,
+    "fullCodeOrDiffIncluded": false,
+    "localOnly": true
+  },
+  "verificationLegend": {
+    "verified": "有可复核证据，或由导出工具实际采集（如 Git 状态）。",
+    "stated": "用户或 Agent 的陈述，导出工具未独立验证。",
+    "unverified": "尚未验证、无法核实，或仅为后续计划。"
+  }
+}

@@ -1,0 +1,65 @@
+name: Build GitHub release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Validate tag and prepare tarball
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "::error::Tag must match package.json (expected v$version)"
+            exit 1
+          }
+          mkdir -p "$RUNNER_TEMP/handoff-release"
+          npm pack --pack-destination "$RUNNER_TEMP/handoff-release"
+          archive="$RUNNER_TEMP/handoff-release/dsh-handoff-audit-$version.tgz"
+          test -s "$archive"
+          node scripts/check-pack.mjs "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-handoff-audit-package
+          path: ${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+      # No npm publish: publishing requires npm ownership / trusted publishing /
+      # MFA configuration and explicit user approval.
+      - name: Create GitHub release with installable tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release already exists; uploading asset without overwriting release notes."
+            gh release upload "$GITHUB_REF_NAME" "$ARCHIVE"
+          else
+            gh release create "$GITHUB_REF_NAME" "$ARCHIVE" --verify-tag --generate-notes
+          fi
