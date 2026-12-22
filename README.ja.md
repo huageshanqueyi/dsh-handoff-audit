@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -43,7 +43,7 @@ git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
 ```
 
 `web` は実際に利用する DSH プロファイル名に置き換えてください。デスクトップ版では「プラグイン」画面から生成したローカルパッケージを追加できます。インストール後、新しい DSH セッションで 3 つのツールを利用できます。
@@ -90,7 +90,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 | `stale` | 明確な不一致、またはファイルの欠落が見つかった |
 | `unverifiable` | 比較可能な Git 情報や安全な指紋が不足し、完全な検証ができない |
 
-作業・テストの根拠には、`verified`（呼び出し元が根拠を添付）、`stated`（呼び出し元の申告）、`unverified`（未確認）という別の状態があります。プラグイン自身がテストを実行したり、作業の申告を独立して検証したりするわけではありません。Schema 1.1 では `evidenceOrigin: "caller_reported"` で根拠の出所を明示します。
+作業・テストの根拠には、`verified`（呼び出し元が根拠を添付）、`stated`（呼び出し元の申告）、`unverified`（未確認）という別の状態があります。プラグイン自身がテストを実行したり、作業の申告を独立して検証したりするわけではありません。Schema 1.1/1.2 では `evidenceOrigin: "caller_reported"` で根拠の出所を明示します。
 
 ## 安全性と制限
 
@@ -99,11 +99,12 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 - **パスと上書きの保護**：作業環境内にアクセスを制限し、パストラバーサルや安全でないシンボリックリンクを拒否します。既存ファイルは既定で上書きしません。
 - **認証情報の保護**：既知の機密パスの内容を読み取らず、一般的なトークン、パスワード、Cookie、鍵、機密 URL を可能な範囲でマスクします。共有前に目視確認が必要です。
 - **検証範囲**：Git が報告する変更ファイルのみを対象とし、通常ファイルの指紋計算は 1 ファイル 16 MiB、合計 128 MiB までです。上限超過・安全に読み取れないファイルは完全に検証できず、改行コードの違いでも指紋が変化します。
-- **Git の隔離**：状態とインデックスの確認には最小限の一時設定を使い、外部フィルター、fsmonitor、フック、ネットワークプロトコルを実行しません。独自フィルター、外部設定、再現できないインデックスやサブモジュール状態は `unverified` / `unverifiable` とします。
-- **作業範囲**：現在の作業ディレクトリ内の変更とインデックス指紋のみを収集します。旧記録の範囲外パスは名前を表示せずに除外します。HEAD とブランチはリポジトリ全体の情報で、パス表記は Schema 1.1 互換のリポジトリ相対形式です。
-- **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。不一致の新形式は拒否し、マーカーのない旧形式は警告付きで読み込みます。欠落・不明なペアは完全一致と判定しません。電子署名ではありません。
+- **Git の隔離**：状態とインデックスの確認には最小限の一時設定を使い、外部フィルター、fsmonitor、フック、ネットワークプロトコルを実行しません。有効なグローバル無視ルール（`core.excludesFile` または XDG の既定 ignore）を最大 8 MiB のデータとして隔離環境へ複製し、実行可能な設定は復元しません。読み取れない・特殊・相対パス・上限超過の無視ルール、独自フィルター、include、再現できないインデックスやサブモジュール状態は `unverified` / `unverifiable` とします。
+- **作業範囲**：現在の作業ディレクトリ内の変更とインデックス指紋のみを収集します。旧記録の範囲外パスは名前を表示せずに除外します。HEAD とブランチはリポジトリ全体の情報で、Schema 1.2 は `git.workspacePath`（ルートは `.`）を記録・比較し、異なる兄弟ディレクトリを一致と判定しません。旧形式や伏字で範囲が不明な場合は `unverifiable`。端末の絶対パスは記録しません。
+- **インデックスの非表示フラグ**：作業範囲内の `assume-unchanged` と `skip-worktree` を検出し、元のインデックスを変更せずに `unverified` / `unverifiable` とします。
+- **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。独自の JSON ファイル名も同じディレクトリの HANDOFF.md と照合し、不一致を拒否します。欠落またはマーカーのないペアは警告付きで読み込めますが、完全一致とは判定しません。電子署名ではありません。
 - **書き込み中断**：排他的な `.dsh-handoff-write.lock` の下で両ファイルを準備し、通常の上書き失敗時は復元を試みます。中断や復元失敗時にはマーカーを残し、読み込みを拒否します。実行中の出力処理がないことを確認し、同じディレクトリの隠し `.bak` バックアップを確認して不完全なファイルを復元または移動し、マーカーを削除して再出力してください。二つのファイルは一つの原子的な操作では置換できません。
-- **形式の互換性**：Schema 1.1 を出力し、1.0 の読み込みにも対応します。旧プラグインは新形式を読み込めず、旧形式の変更ファイルには内容の指紋がありません。各引き継ぎファイルは最大 1 MiB です。
+- **形式の互換性**：Schema 1.2 を出力し、1.0/1.1 の読み込みにも対応します。旧形式は作業範囲を特定できず、1.0 の変更ファイルには内容の指紋もありません。旧プラグインは新形式を読み込めません。各引き継ぎファイルは最大 1 MiB です。
 
 `current` はプロジェクトの正しさ、テストの成功、作成元の認証を保証するものではありません。クラウド同期、他のエージェントのネイティブセッション復元、自動バックグラウンド出力には対応していません。
 
@@ -113,7 +114,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.1.2.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.1.3.tgz
 ```
 
 CI では Linux / Windows、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実ホストテストの手順は[使用ガイド](docs/USAGE.ja.md)を参照してください。

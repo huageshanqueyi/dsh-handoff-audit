@@ -96,7 +96,7 @@ try {
 	assert.equal(exported.value.jsonPath, 'handoff/handoff.json');
 	assert.match(textOf(exported), /已导出 Agent 交接文件/);
 	const doc = JSON.parse(readFileSync(join(workspace, 'handoff', 'handoff.json'), 'utf8'));
-	assert.equal(doc.schemaVersion, '1.1');
+	assert.equal(doc.schemaVersion, '1.2');
 	assert.ok(doc.git.files.some((file) => file.path === 'src/index.ts'));
 	assert.ok(doc.git.files.some((file) => file.path === '中文 文件.txt'));
 	assert.equal(doc.git.files.some((file) => file.path.startsWith('handoff/')), false);

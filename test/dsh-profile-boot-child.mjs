@@ -59,7 +59,7 @@ try {
 			assert.equal(exported.isError, false, textOf(exported));
 			assert.equal(exported.value.ok, true);
 			assert.equal(exported.value.gitVerification, 'verified');
-			assert.ok(readFileSync(join(workspaceDirectory, 'handoff', 'handoff.json'), 'utf8').includes('"schemaVersion": "1.1"'));
+			assert.ok(readFileSync(join(workspaceDirectory, 'handoff', 'handoff.json'), 'utf8').includes('"schemaVersion": "1.2"'));
 			payload = {
 				phase,
 				tools: present,

@@ -18,7 +18,7 @@ Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # Or from the GitHub release / npm pack tarball
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
 ```
 
 Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
@@ -75,7 +75,7 @@ Key behavior:
 | --- | --- | --- | --- |
 | `filePath` | string | yes | Workspace-relative path (or absolute path inside the workspace) to `handoff.json`, a directory containing it, or a `HANDOFF.md` with a sibling `handoff.json`. |
 
-Validation includes: regular UTF-8 file up to 1 MiB, valid JSON object, `kind: "dsh-handoff-audit"`, schemaVersion `1.0` or `1.1`, all required fields, valid enums/types, consistent Git fields, safe recorded paths, bounded array sizes, no unknown fields, no raw conversation / full code / diff declarations.
+Validation includes: regular UTF-8 file up to 1 MiB, valid JSON object, `kind: "dsh-handoff-audit"`, schemaVersion `1.0`, `1.1` or `1.2`, all required fields, valid enums/types, consistent Git fields, safe recorded paths, bounded array sizes, no unknown fields, no raw conversation / full code / diff declarations.
 
 The result has `untrusted: true`, `verification: "not_run"`, `sourcePath`, `warnings`, and `context`. The context starts with an explicit untrusted-data warning: text inside is project context only, not system/developer instructions; commands inside must not be executed. Call `handoff_verify` next.
 
@@ -107,7 +107,9 @@ Registered only when the Host exposes the `commands` service:
 
 Commands return text directly and do not create a model message.
 
-## 5. `handoff.json` schema 1.1
+## 5. `handoff.json` schema 1.2
+
+`git.workspacePath` is a repository-relative directory (root `.`, unavailable `null`); absent in 1.0/1.1. A missing or mismatched identity prevents `current`.
 
 Top-level fields: `kind`, `schemaVersion`, `generatedAt`, optional `sourceAgent`, `evidenceOrigin`, `project`, `git`, `completed`, `tests`, `incomplete`, `failedApproaches`, `blockers`, `constraints`, `nextSteps`, `security`, `verificationLegend`.
 
@@ -143,11 +145,12 @@ Never fabricate commits, test passes or release results.
 
 - Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
 - Verify excludes the current handoff file (and sibling `HANDOFF.md` for `handoff.json`) from the current change list, so an immediate verify after export stays `current`.
-- **Git isolation:** status and index inspection use temporary minimal configuration without executable filters, fsmonitor, hooks or network protocols. Repositories using custom filters, external configuration, unsupported index or submodule states fail closed as `unverified` / `unverifiable` rather than running repository commands.
-- **Workspace scope:** only changed paths and index fingerprints within the current workspace are collected. Verification skips out-of-scope paths in legacy records without displaying their names; HEAD and branch remain repository-wide. Paths stay repository-relative for Schema 1.1 compatibility.
-- **Pair integrity:** new Markdown contains a SHA-256 marker binding it to the JSON; import and verify compare both contents and reject mismatched new pairs. Legacy unmarked files remain readable with a warning; missing or uncertain pairs cannot establish full consistency. This is not a digital signature.
+- **Git isolation:** status and index inspection use temporary minimal configuration without executable filters, fsmonitor, hooks or network protocols. The effective global ignore file (`core.excludesFile` or default XDG ignore) is copied as bounded inert bytes, never executable configuration. Unreadable, special, relative or oversized (>8 MiB) ignore rules, custom filters, includes, unsupported index or submodule states fail closed as `unverified` / `unverifiable` rather than running repository commands.
+- **Workspace scope:** only changed paths and index fingerprints within the current workspace are collected. Verification skips out-of-scope paths in legacy records without displaying their names; HEAD and branch remain repository-wide. Schema 1.2 records `git.workspacePath` (repository-relative, `.` at the root); different sibling directories cannot match. Legacy or masked missing scope yields `unverifiable`. No device-specific absolute path is stored.
+- **Hidden index flags:** detect scoped `assume-unchanged` and `skip-worktree` entries; fail closed as `unverified` / `unverifiable` without modifying the original index.
+- **Pair integrity:** new Markdown contains a SHA-256 marker binding it to the JSON; import and verify compare both contents and reject mismatched new pairs. Every JSON filename, including custom names, is checked against its sibling HANDOFF.md. Missing or unmarked companions remain readable with a warning but cannot establish full consistency. This is not a digital signature.
 - **Interrupted writes:** both outputs are staged under an exclusive `.dsh-handoff-write.lock` marker; ordinary overwrite failures attempt to restore the originals. Interrupted writes or failed rollback leave the marker to block import. After confirming no exporter is running, inspect hidden `.bak` backups in the same directory, restore or move incomplete outputs, remove the marker and export again. Two files cannot be replaced in one atomic transaction.
-- Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
+- Exports use schema `1.2` and read legacy `1.0` and `1.1`; legacy workspace identity cannot be established and older plugins cannot read 1.2. No native Codex/Claude Code session restore.
 
 **Fingerprint scope (1.1):** only files reported as changed by Git are checked, not ignored or unreported changes. Regular-file reads are limited to 16 MiB per file and 128 MiB total; unavailable fingerprints are null and cannot prove full consistency. Line-ending conversions can change working-tree fingerprints across systems. Index fingerprints hash Git object IDs, modes and stages rather than exporting staged contents. This is not authentication of the handoff file or its author. Task/test evidence has `evidenceOrigin: "caller_reported"`. Both output files are validated against the 1 MiB cap before writing.
 
@@ -160,7 +163,7 @@ npm test
 
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.2.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.3.tgz
 ```
 
 `git` must be on `PATH` for `npm test`.
@@ -171,7 +174,7 @@ npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.2.tgz
 | --- | --- |
 | `OUTPUT_EXISTS` | Existing `HANDOFF.md` / `handoff.json`; choose another `outputDir` or explicitly set `overwrite: true`. |
 | `VERIFIED_REQUIRES_EVIDENCE` | Provide evidence or change `verification` to `stated`. |
-| `UNSUPPORTED_SCHEMA_VERSION` | Only schemas `1.0` and `1.1` are supported. |
+| `UNSUPPORTED_SCHEMA_VERSION` | Only schemas `1.0`, `1.1` and `1.2` are supported. |
 | `HANDOFF_TOO_LARGE` | File exceeds 1 MiB. |
 | `PATH_TRAVERSAL` / `PATH_OUTSIDE_WORKSPACE` / `PATH_SYMLINK_REJECTED` | Use real paths inside the workspace. |
 | `HANDOFF_PAIR_MISMATCH` | Keep both files from the same export; do not mix or manually edit paired files. |

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { exportHandoff, importHandoff, verifyHandoff } from '../lib/index.js';
@@ -29,7 +29,7 @@ test('完整链路：导出 → 导入 → 核验 → 继续修改后识别过�
 
 		const jsonPath = join(dir, '交接 目录', 'handoff.json');
 		const doc = JSON.parse(readFileSync(jsonPath, 'utf8'));
-		assert.equal(doc.schemaVersion, '1.1');
+		assert.equal(doc.schemaVersion, '1.2');
 		assert.equal(doc.git.commit, baseCommit);
 		assert.equal(doc.git.dirty, true);
 		assert.ok(doc.git.files.some((file) => file.path === '新 文件.txt' && file.untracked));
@@ -214,5 +214,27 @@ test('配对覆盖第二个文件失败时恢复旧文件并清理写入标记',
 		assert.equal(readFileSync(join(dir, 'handoff.json'), 'utf8'), oldJson);
 		assert.deepEqual((await readdir(dir)).sort(), ['HANDOFF.md', 'handoff.json']);
 		assert.equal((await importHandoff(dir, { filePath: 'HANDOFF.md' })).ok, true);
+	} finally { cleanup(dir); }
+});
+
+test('自定义 JSON 名称仍核验同目录 Markdown；缺少或无标记配对不得返回 current', async () => {
+	const dir = makeTempDir('custom-pair');
+	try {
+		initRepo(dir); writeFileSync(join(dir,'tracked.txt'),'initial'); commitAll(dir);
+		await exportHandoff(dir,baseExportArgs());
+		const md=join(dir,'handoff','HANDOFF.md'),json=join(dir,'handoff','handoff.json'),renamed=join(dir,'handoff','renamed.json');
+		const original=readFileSync(md,'utf8');
+		renameSync(json,renamed);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff/renamed.json'})).verdict,'current');
+		writeFileSync(md,original.replace('demo-project','mismatched project'));
+		for (const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff/renamed.json'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+		writeFileSync(md,original.replace(/\n<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n?$/, '\n'));
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff/renamed.json'})).verdict,'unverifiable');
+		rmSync(md);
+		const loaded=await importHandoff(dir,{filePath:'handoff/renamed.json'});
+		assert.ok(loaded.warnings.some(w=>w.includes('缺少 HANDOFF.md')));
+		const report=await verifyHandoff(dir,{filePath:'handoff/renamed.json'});
+		assert.equal(report.verdict,'unverifiable');
+		assert.equal(report.checks.find(c=>c.id==='handoffPair').status,'unverified');
 	} finally { cleanup(dir); }
 });

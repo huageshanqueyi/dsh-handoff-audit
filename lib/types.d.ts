@@ -1,6 +1,6 @@
-/** Public data shapes for handoff schema versions 1.0 and 1.1. */
-export declare const SCHEMA_VERSION: "1.1";
-export type SchemaVersion = '1.0' | typeof SCHEMA_VERSION;
+/** Public data shapes for handoff schema versions 1.0, 1.1 and 1.2. */
+export declare const SCHEMA_VERSION: "1.2";
+export type SchemaVersion = '1.0' | '1.1' | typeof SCHEMA_VERSION;
 export declare const HANDOFF_KIND: "dsh-handoff-audit";
 export declare const MAX_HANDOFF_BYTES: number;
 export type Verification = 'verified' | 'stated' | 'unverified';
@@ -52,6 +52,9 @@ export interface GitSnapshot {
     reason: string | null;
     /** Branch/path names were masked and cannot be fully compared. */
     metadataRedacted?: boolean;
+    /** Repository-relative workspace directory ('.' at root); null if unavailable.
+     * Absent in legacy schemas 1.0/1.1. Never an absolute path. */
+    workspacePath?: string | null;
 }
 export interface HandoffDocument {
     kind: typeof HANDOFF_KIND;

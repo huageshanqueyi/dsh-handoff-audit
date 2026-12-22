@@ -1,6 +1,6 @@
 /** Shared fixtures for the handoff test suite (independent OS temp dirs). */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,16 @@ export function makeTempDir(label = 'case') {
 export function cleanup(dir) {
 	rmSync(dir, { recursive: true, force: true });
 }
+
+// Hermetic Git fixtures: don't inherit a developer/runner's external
+// filters or ignore rules. Tests for global config override these explicitly.
+const fixtureConfig = mkdtempSync(join(tmpdir(), 'dsh-handoff-test-config-'));
+mkdirSync(join(fixtureConfig, 'git'));
+writeFileSync(join(fixtureConfig, 'global.gitconfig'), '');
+process.env.GIT_CONFIG_GLOBAL = join(fixtureConfig, 'global.gitconfig');
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+process.env.XDG_CONFIG_HOME = fixtureConfig;
+process.on('exit', () => rmSync(fixtureConfig, { recursive: true, force: true }));
 
 export const gitEnv = {
 	...process.env,

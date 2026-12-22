@@ -8,6 +8,8 @@ export interface LoadedHandoff extends ValidatedHandoff {
     root: WorkspaceRoot;
     pairWarnings: string[];
     pairUncertain: boolean;
+    /** Actual companion Markdown, if found. */
+    markdownPath?: string;
 }
 /**
  * Load a handoff JSON selected by the user. The input may be:

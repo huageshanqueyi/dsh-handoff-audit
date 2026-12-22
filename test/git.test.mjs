@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, unlinkSync, utimesSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, unlinkSync, utimesSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { exportHandoff, verifyHandoff } from '../lib/index.js';
-import { baseExportArgs, cleanup, commitAll, git, initRepo, makeTempDir } from './helpers.mjs';
+import { exportHandoff, importHandoff, verifyHandoff } from '../lib/index.js';
+import { baseExportArgs, cleanup, commitAll, git, gitEnv, initRepo, makeTempDir } from './helpers.mjs';
 
 test('Git 临时仓库：采集分支、Commit、暂存/未暂存/未跟踪/重命名改动且排除交接产物', async () => {
 	const dir = makeTempDir('git-dirty');
@@ -80,6 +80,7 @@ test('Git 临时仓库：干净工作区导出不包含交接文件自身，核�
 		assert.equal(doc.git.branch, 'feature/test');
 		assert.equal(doc.git.commit, commit);
 		assert.equal(doc.git.dirty, false);
+		assert.equal(doc.git.workspacePath, '.');
 		assert.deepEqual(doc.git.files, []);
 
 		const verified = await verifyHandoff(dir, { filePath: 'handoff.json' });
@@ -195,6 +196,7 @@ test('旧 schema 1.0 的 dirty 快照仍可导入但不能完整核验', async (
 		doc.schemaVersion = '1.0';
 		delete doc.evidenceOrigin;
 		delete doc.git.metadataRedacted;
+		delete doc.git.workspacePath;
 		for (const file of doc.git.files) delete file.fingerprints;
 		writeFileSync(filename, JSON.stringify(doc));
 		const { renderHandoffMarkdown } = await import('../lib/markdown.js');
@@ -326,9 +328,155 @@ test('兄弟工作区：状态、暂存指纹、核验输出均只包含所选�
 		// Legacy or malicious snapshots may contain sibling paths; no lookup or
 		// path disclosure is allowed even in warnings and stale reasons.
 		doc.git.files.push({ path: 'app-private/sibling-secret-name.txt', status: 'M ', staged: true, unstaged: false, untracked: false, conflicted: false, fingerprints: { index: null, worktree: null } });
+		doc.schemaVersion = '1.1'; delete doc.git.workspacePath;
+		const { renderPairedMarkdown } = await import('../lib/pair.js');
 		writeFileSync(join(a, 'handoff', 'legacy.json'), JSON.stringify(doc));
+		writeFileSync(join(a, 'handoff', 'HANDOFF.md'), renderPairedMarkdown(doc));
 		const report = await verifyHandoff(a, { filePath: 'handoff/legacy.json' });
 		assert.notEqual(report.verdict, 'current');
 		assert.doesNotMatch(JSON.stringify(report), /sibling-secret-name|untracked-private/);
 	} finally { cleanup(dir); }
+});
+
+test('全局 core.excludesFile 和默认 XDG 忽略文件保护文件名与内容指纹', async () => {
+	const dir = makeTempDir('global-ignore'), config = makeTempDir('global-config');
+	const previousGlobal = process.env.GIT_CONFIG_GLOBAL, previousXdg = process.env.XDG_CONFIG_HOME;
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'tracked.txt'), 'initial');
+		commitAll(dir);
+		const cfg = join(config, 'global.gitconfig');
+		const ignore = join(config, 'global ignore');
+		writeFileSync(cfg, '');
+		writeFileSync(ignore, 'private-note.txt\nprivate-directory/\n');
+		process.env.GIT_CONFIG_GLOBAL = cfg;
+		process.env.XDG_CONFIG_HOME = config;
+		const configuredEnv = { ...gitEnv, GIT_CONFIG_GLOBAL: cfg, XDG_CONFIG_HOME: config };
+		git(dir, ['config', '--global', 'core.excludesFile', ignore.replaceAll('\\', '/')], { env: configuredEnv });
+		writeFileSync(join(dir, 'private-note.txt'), 'not for export');
+		mkdirSync(join(dir, 'private-directory')); writeFileSync(join(dir, 'private-directory', 'file.txt'), 'private');
+		writeFileSync(join(dir, 'allowed.txt'), 'visible');
+		assert.doesNotMatch(git(dir, ['status', '--porcelain', '--untracked-files=all'], {env: configuredEnv}), /private-note|private-directory/);
+		const exported = await exportHandoff(dir, baseExportArgs());
+		assert.equal(exported.gitVerification, 'verified', JSON.stringify(exported.warnings));
+		const raw = readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8');
+		assert.deepEqual(JSON.parse(raw).git.files.map(x => x.path), ['allowed.txt']);
+		assert.doesNotMatch(raw, /private-note|private-directory/);
+		assert.doesNotMatch(readFileSync(join(dir, 'handoff', 'HANDOFF.md'), 'utf8'), /private-note|private-directory/);
+		assert.equal((await verifyHandoff(dir, {filePath:'handoff'})).verdict, 'current');
+		// No explicitly configured rule: preserve the XDG default as Git does.
+		git(dir, ['config', '--global', '--unset', 'core.excludesFile'], {env: configuredEnv});
+		mkdirSync(join(config, 'git')); writeFileSync(join(config, 'git', 'ignore'), readFileSync(ignore));
+		assert.doesNotMatch(git(dir, ['status', '--porcelain', '--untracked-files=all'], {env: configuredEnv}), /private-note|private-directory/);
+		assert.equal((await verifyHandoff(dir, {filePath:'handoff'})).verdict, 'current');
+		// An unreadable/non-regular explicitly configured rules file must fail closed.
+		git(dir, ['config', '--global', 'core.excludesFile', config.replaceAll('\\', '/')], {env: configuredEnv});
+		const unavailable = await exportHandoff(dir, baseExportArgs({overwrite:true}));
+		assert.equal(unavailable.gitVerification, 'unverified');
+		const refused = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
+		assert.deepEqual(refused.git.files, []);
+		assert.match(refused.git.reason, /忽略规则/);
+	} finally {
+		process.env.GIT_CONFIG_GLOBAL = previousGlobal;
+		process.env.XDG_CONFIG_HOME = previousXdg;
+		cleanup(dir); cleanup(config);
+	}
+});
+
+test('工作区身份：干净兄弟目录不可互换，相同仓库相对目录跨设备可核验，旧 schema 1.1 不确定', async () => {
+	const dir = makeTempDir('workspace-id'), cloneBase = makeTempDir('workspace-clone');
+	try {
+		initRepo(dir);
+		for (const name of ['A', 'B']) {
+			mkdirSync(join(dir, name));
+			writeFileSync(join(dir, name, 'file.txt'), 'same');
+		}
+		commitAll(dir);
+		const a = join(dir, 'A'), b = join(dir, 'B');
+		await exportHandoff(a, baseExportArgs());
+		const saved = JSON.parse(readFileSync(join(a, 'handoff', 'handoff.json'), 'utf8'));
+		assert.equal(saved.git.workspacePath, 'A');
+		const {validateHandoffDocument}=await import('../lib/schema.js');
+		for(const path of ['/absolute','C:/absolute','A/../B','A//B','A/./B','A\\B']) {
+			const invalid=structuredClone(saved);invalid.git.workspacePath=path;
+			assert.throws(()=>validateHandoffDocument(invalid),e=>e.code==='INVALID_HANDOFF');
+		}
+		assert.equal(saved.git.dirty, false);
+		assert.equal((await verifyHandoff(a, {filePath:'handoff'})).verdict, 'current');
+		cpSync(join(a,'handoff'), join(b,'handoff'), {recursive:true});
+		const wrong = await verifyHandoff(b,{filePath:'handoff'});
+		assert.equal(wrong.verdict,'stale');
+		assert.equal(wrong.checks.find(c=>c.id==='workspaceScope').status,'failed');
+		const clone = join(cloneBase, 'another-checkout');
+		git(cloneBase, ['clone', '--quiet', dir, clone]);
+		cpSync(join(a,'handoff'), join(clone,'A','handoff'), {recursive:true});
+		assert.equal((await verifyHandoff(join(clone,'A'),{filePath:'handoff'})).verdict, 'current');
+		const legacy = structuredClone(saved); legacy.schemaVersion = '1.1'; delete legacy.git.workspacePath;
+		const { renderPairedMarkdown } = await import('../lib/pair.js');
+		writeFileSync(join(a,'handoff','handoff.json'),JSON.stringify(legacy));
+		writeFileSync(join(a,'handoff','HANDOFF.md'),renderPairedMarkdown(legacy));
+		assert.ok((await importHandoff(a,{filePath:'handoff'})).warnings.some(w=>w.includes('工作区范围')));
+		const old = await verifyHandoff(a,{filePath:'handoff'});
+		assert.equal(old.verdict,'unverifiable');
+		assert.equal(old.checks.find(c=>c.id==='workspaceIdentity').status,'unverified');
+	} finally { cleanup(dir); cleanup(cloneBase); }
+});
+
+test('索引 assume-unchanged 隐藏修改不再误判 current，且原索引不变', async () => {
+	const dir = makeTempDir('assume-unchanged');
+	try {
+		initRepo(dir); writeFileSync(join(dir,'file.txt'),'initial'); commitAll(dir);
+		await exportHandoff(dir,baseExportArgs());
+		git(dir,['update-index','--assume-unchanged','file.txt']);
+		writeFileSync(join(dir,'file.txt'),'changed');
+		assert.doesNotMatch(git(dir,['status','--porcelain']),/file.txt/);
+		const before = readFileSync(join(dir,'.git','index'));
+		const verified=await verifyHandoff(dir,{filePath:'handoff'});
+		assert.equal(verified.verdict,'unverifiable');
+		assert.match(verified.checks.find(c=>c.id==='gitSnapshot').detail,/assume-unchanged/);
+		assert.deepEqual(readFileSync(join(dir,'.git','index')),before);
+		assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'unverified');
+		assert.deepEqual(readFileSync(join(dir,'.git','index')),before);
+	} finally { cleanup(dir); }
+});
+
+test('索引 skip-worktree 隐藏修改不再误判 current，且仅检查当前子目录', async () => {
+	const dir=makeTempDir('skip-worktree');
+	try {
+		initRepo(dir);
+		for (const name of ['A','B']) { mkdirSync(join(dir,name));writeFileSync(join(dir,name,'file.txt'),'initial'); }
+		commitAll(dir);const a=join(dir,'A'),b=join(dir,'B');
+		await exportHandoff(a,baseExportArgs());
+		await exportHandoff(b,baseExportArgs());
+		git(dir,['update-index','--skip-worktree','B/file.txt']);
+		writeFileSync(join(b,'file.txt'),'changed');
+		assert.doesNotMatch(git(dir,['status','--porcelain']),/B\/file.txt/);
+		const before=readFileSync(join(dir,'.git','index'));
+		assert.equal((await verifyHandoff(a,{filePath:'handoff'})).verdict,'current');
+		const verified=await verifyHandoff(b,{filePath:'handoff'});
+		assert.equal(verified.verdict,'unverifiable');
+		assert.match(verified.checks.find(c=>c.id==='gitSnapshot').detail,/skip-worktree/);
+		assert.deepEqual(readFileSync(join(dir,'.git','index')),before);
+	} finally { cleanup(dir); }
+});
+
+test('全局配置发现不会启用外部过滤器或未经解析的 include', async () => {
+	const dir=makeTempDir('global-filter'), config=makeTempDir('global-filter-config');
+	const previous=process.env.GIT_CONFIG_GLOBAL;
+	try {
+		initRepo(dir); writeFileSync(join(dir,'tracked.txt'),'initial');
+		writeFileSync(join(dir,'.gitattributes'),'*.txt filter=unsafe\n'); commitAll(dir);
+		const cfg=join(config,'global.gitconfig'), marker=join(dir,'global-filter-ran');
+		writeFileSync(cfg,''); process.env.GIT_CONFIG_GLOBAL=cfg;
+		const env={...gitEnv,GIT_CONFIG_GLOBAL:cfg};
+		const node='"'+process.execPath.replaceAll('\\','/')+'"';
+		git(dir,['config','--global','filter.unsafe.clean',node+' -e "require(\'fs\').writeFileSync(\'global-filter-ran\',\'x\');process.stdin.pipe(process.stdout)"'],{env});
+		utimesSync(join(dir,'tracked.txt'), new Date(), new Date(Date.now()+5000));
+		assert.equal((await exportHandoff(dir,baseExportArgs())).gitVerification,'unverified');
+		assert.equal(existsSync(marker), false);
+		git(dir,['config','--global','--remove-section','filter.unsafe'],{env});
+		git(dir,['config','--global','include.path',join(config,'unresolved.config').replaceAll('\\','/')],{env});
+		assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'unverified');
+		assert.equal(existsSync(marker), false);
+	} finally { process.env.GIT_CONFIG_GLOBAL=previous;cleanup(dir);cleanup(config); }
 });

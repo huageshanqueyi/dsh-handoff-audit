@@ -5,6 +5,18 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-22
+
+### Security
+- Preserve effective `core.excludesFile` and the default XDG global ignore file as bounded, inert rule data in the isolated Git environment. Fail closed on unsupported configuration, unreadable or unsafe rules; never restore executable configuration.
+- Record and compare the repository-relative workspace identity (`git.workspacePath`, `.` at repository root), so a clean sibling directory cannot falsely match. No absolute device-specific path is used.
+- Detect scoped assume-unchanged and skip-worktree index flags before status inspection; report unverified without modifying the user's index.
+- Verify the canonical sibling Markdown for every explicitly selected JSON filename, including renamed files. Missing/unmarked pairs remain readable with an uncertainty warning; marked mismatches are rejected.
+
+### Changed
+- Export Schema 1.2; strictly read Schema 1.0/1.1, but missing workspace identity prevents a complete current verdict.
+- Add independent regression coverage for all four audit findings and preserve the v0.1.2 security tests, three-language documentation and real DSH integration.
+
 ## [0.1.2] - 2026-12-22
 
 ### Security
