@@ -18,7 +18,7 @@ Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # Or from the GitHub release / npm pack tarball
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
@@ -143,6 +143,10 @@ Never fabricate commits, test passes or release results.
 
 - Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
 - Verify excludes the current handoff file (and sibling `HANDOFF.md` for `handoff.json`) from the current change list, so an immediate verify after export stays `current`.
+- **Git isolation:** status and index inspection use temporary minimal configuration without executable filters, fsmonitor, hooks or network protocols. Repositories using custom filters, external configuration, unsupported index or submodule states fail closed as `unverified` / `unverifiable` rather than running repository commands.
+- **Workspace scope:** only changed paths and index fingerprints within the current workspace are collected. Verification skips out-of-scope paths in legacy records without displaying their names; HEAD and branch remain repository-wide. Paths stay repository-relative for Schema 1.1 compatibility.
+- **Pair integrity:** new Markdown contains a SHA-256 marker binding it to the JSON; import and verify compare both contents and reject mismatched new pairs. Legacy unmarked files remain readable with a warning; missing or uncertain pairs cannot establish full consistency. This is not a digital signature.
+- **Interrupted writes:** both outputs are staged under an exclusive `.dsh-handoff-write.lock` marker; ordinary overwrite failures attempt to restore the originals. Interrupted writes or failed rollback leave the marker to block import. After confirming no exporter is running, inspect hidden `.bak` backups in the same directory, restore or move incomplete outputs, remove the marker and export again. Two files cannot be replaced in one atomic transaction.
 - Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
 
 **Fingerprint scope (1.1):** only files reported as changed by Git are checked, not ignored or unreported changes. Regular-file reads are limited to 16 MiB per file and 128 MiB total; unavailable fingerprints are null and cannot prove full consistency. Line-ending conversions can change working-tree fingerprints across systems. Index fingerprints hash Git object IDs, modes and stages rather than exporting staged contents. This is not authentication of the handoff file or its author. Task/test evidence has `evidenceOrigin: "caller_reported"`. Both output files are validated against the 1 MiB cap before writing.
@@ -156,7 +160,7 @@ npm test
 
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.2.tgz
 ```
 
 `git` must be on `PATH` for `npm test`.
@@ -170,5 +174,7 @@ npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 | `UNSUPPORTED_SCHEMA_VERSION` | Only schemas `1.0` and `1.1` are supported. |
 | `HANDOFF_TOO_LARGE` | File exceeds 1 MiB. |
 | `PATH_TRAVERSAL` / `PATH_OUTSIDE_WORKSPACE` / `PATH_SYMLINK_REJECTED` | Use real paths inside the workspace. |
+| `HANDOFF_PAIR_MISMATCH` | Keep both files from the same export; do not mix or manually edit paired files. |
+| `HANDOFF_PAIR_INCOMPLETE` | Check for an active or interrupted writer; recover backups before removing the marker and re-exporting. |
 | `HANDOFF_JSON_MISSING` | Keep `handoff.json` beside `HANDOFF.md`. |
 | `verdict: stale` | Read `checks` and `staleReasons`, then decide whether to continue or re-export. |

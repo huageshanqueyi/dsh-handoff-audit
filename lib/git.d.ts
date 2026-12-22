@@ -5,6 +5,8 @@ export interface GitInspection {
     repoRoot?: string;
     repositoryName?: string;
     unavailableCode?: 'NOT_GIT_REPOSITORY' | 'GIT_UNAVAILABLE';
+    /** Repository-relative prefix of the canonical workspace (empty at root). */
+    workspacePrefix?: string;
 }
 /**
  * Inspect the repository containing `cwd` without modifying it.

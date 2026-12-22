@@ -26,6 +26,8 @@ const required = [
 	'package/lib/index.d.ts',
 	'package/lib/fingerprint.js',
 	'package/lib/fingerprint.d.ts',
+	'package/lib/pair.js',
+	'package/lib/pair.d.ts',
 	'package/cordis.patch.yml',
 	'package/icon.svg',
 	'package/locale/zh.json',

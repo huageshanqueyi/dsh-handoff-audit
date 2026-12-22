@@ -27,7 +27,7 @@ export async function importHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	const args = parseImportArgs(rawArgs);
 	const loaded = await loadHandoff(workspaceRoot, args.filePath, options);
 	const { document } = loaded;
-	const warnings: string[] = [];
+	const warnings: string[] = [...loaded.pairWarnings];
 	if (loaded.redactedDuringImport) {
 		warnings.push('导入校验时发现疑似凭据或控制字符，已在上下文中脱敏或清理；原始文件未被修改。');
 	}

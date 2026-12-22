@@ -34,6 +34,10 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 ## Known limitations
 
 - Verification compares commit, branch, file list, and SHA-256 fingerprints for changed files in the index and working tree, including further edits with unchanged Git status. Legacy dirty snapshots, sensitive paths, symlinks and files that cannot be safely measured return `unverifiable` unless a definite mismatch makes them `stale`.
+- **Git isolation:** status and index inspection use temporary minimal configuration without executable filters, fsmonitor, hooks or network protocols. Repositories using custom filters, external configuration, unsupported index or submodule states fail closed as `unverified` / `unverifiable` rather than running repository commands.
+- **Workspace scope:** only changed paths and index fingerprints within the current workspace are collected. Verification skips out-of-scope paths in legacy records without displaying their names; HEAD and branch remain repository-wide. Paths stay repository-relative for Schema 1.1 compatibility.
+- **Pair integrity:** new Markdown contains a SHA-256 marker binding it to the JSON; import and verify compare both contents and reject mismatched new pairs. Legacy unmarked files remain readable with a warning; missing or uncertain pairs cannot establish full consistency. This is not a digital signature.
+- **Interrupted writes:** both outputs are staged under an exclusive `.dsh-handoff-write.lock` marker; ordinary overwrite failures attempt to restore the originals. Interrupted writes or failed rollback leave the marker to block import. After confirming no exporter is running, inspect hidden `.bak` backups in the same directory, restore or move incomplete outputs, remove the marker and export again. Two files cannot be replaced in one atomic transaction.
 - Exports use schema `1.1` and can read legacy `1.0`; older plugins cannot read 1.1. No native Codex/Claude Code session restore.
 - No cloud sync, UI panel, account/secret migration, or Codex/Claude Code native session import.
 - Runs only when a model calls a tool or a user invokes a slash command; nothing is exported in the background.
@@ -43,7 +47,7 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 Install the directory or tarball into a DSH profile, for example:
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.

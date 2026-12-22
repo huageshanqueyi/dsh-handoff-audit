@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, unlinkSync, utimesSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { exportHandoff, verifyHandoff } from '../lib/index.js';
@@ -127,7 +127,7 @@ test('Git 临时仓库：detached HEAD 与空仓库（无提交）', async () =>
 	}
 });
 
-test('子目录工作区：以 Git 仓库根目录采集并正确核验', async () => {
+test('子目录工作区：仅采集本工作区、保留仓库相对路径并正确核验', async () => {
 	const dir = makeTempDir('git-subdir');
 	try {
 		initRepo(dir, 'main');
@@ -197,6 +197,8 @@ test('旧 schema 1.0 的 dirty 快照仍可导入但不能完整核验', async (
 		delete doc.git.metadataRedacted;
 		for (const file of doc.git.files) delete file.fingerprints;
 		writeFileSync(filename, JSON.stringify(doc));
+		const { renderHandoffMarkdown } = await import('../lib/markdown.js');
+		writeFileSync(join(dir, 'handoff', 'HANDOFF.md'), renderHandoffMarkdown(doc));
 		const result = await verifyHandoff(dir, { filePath: 'handoff' });
 		assert.equal(result.schemaVersion, '1.0');
 		assert.equal(result.verdict, 'unverifiable');
@@ -258,5 +260,75 @@ test('超过单文件指纹预算的文件不被误判为完整一致', async ()
 		const doc = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
 		assert.equal(doc.git.files.find(file => file.path === 'large.bin').fingerprints.worktree, null);
 		assert.equal((await verifyHandoff(dir, { filePath: 'handoff' })).verdict, 'unverifiable');
+	} finally { cleanup(dir); }
+});
+
+test('Git 检查不运行仓库 clean/process/filter 或 fsmonitor 命令', async () => {
+	const dir = makeTempDir('unsafe-git-config');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'a.txt'), 'initial');
+		writeFileSync(join(dir, '.gitattributes'), '*.txt filter=unsafe\n');
+		commitAll(dir);
+		await exportHandoff(dir, baseExportArgs());
+		const marker = join(dir, 'filter-ran');
+		const monitor = join(dir, 'monitor-ran');
+		const quote = s => '"' + s.replaceAll('\\', '/') + '"';
+		// A real filter would create this marker and pass its stdin through.
+		const clean = `${quote(process.execPath)} -e "require('fs').writeFileSync('filter-ran','x');process.stdin.pipe(process.stdout)"`;
+		git(dir, ['config', 'filter.unsafe.clean', clean]);
+		// Demonstrate the fixture actually invokes a clean filter with ordinary Git.
+		utimesSync(join(dir, 'a.txt'), new Date(), new Date(Date.now() + 5000));
+		git(dir, ['status', '--porcelain']);
+		assert.equal(existsSync(marker), true);
+		unlinkSync(marker);
+		git(dir, ['config', 'core.fsmonitor', `${quote(process.execPath)} -e "require('fs').writeFileSync('monitor-ran','x')"`]);
+		writeFileSync(join(dir, 'a.txt'), 'content changed');
+		const before = await verifyHandoff(dir, { filePath: 'handoff' });
+		assert.equal(before.verdict, 'unverifiable');
+		assert.equal(existsSync(marker), false);
+		assert.equal(existsSync(monitor), false);
+		git(dir, ['config', 'filter.unsafe.process', clean]);
+		const exported = await exportHandoff(dir, baseExportArgs({ outputDir: 'other' }));
+		assert.equal(exported.gitVerification, 'unverified');
+		assert.equal(existsSync(marker), false);
+		assert.equal(existsSync(monitor), false);
+		// A branch with only fsmonitor is checked in the isolated config.
+		git(dir, ['config', '--remove-section', 'filter.unsafe']);
+		const safe = await exportHandoff(dir, baseExportArgs({ outputDir: 'safe' }));
+		assert.equal(safe.gitVerification, 'verified');
+		assert.equal(existsSync(monitor), false);
+	} finally { cleanup(dir); }
+});
+
+test('兄弟工作区：状态、暂存指纹、核验输出均只包含所选子目录', async () => {
+	const dir = makeTempDir('siblings');
+	try {
+		initRepo(dir);
+		const a = join(dir, 'app'), b = join(dir, 'app-private');
+		mkdirSync(a); mkdirSync(b);
+		writeFileSync(join(a, 'public.txt'), 'initial');
+		writeFileSync(join(b, 'sibling-secret-name.txt'), 'initial');
+		commitAll(dir);
+		writeFileSync(join(a, 'public.txt'), 'changed A');
+		writeFileSync(join(b, 'sibling-secret-name.txt'), 'changed B');
+		git(dir, ['add', 'app-private/sibling-secret-name.txt']);
+		writeFileSync(join(b, 'untracked-private.txt'), 'private');
+		await exportHandoff(a, baseExportArgs());
+		const raw = readFileSync(join(a, 'handoff', 'handoff.json'), 'utf8');
+		const doc = JSON.parse(raw);
+		assert.deepEqual(doc.git.files.map(x => x.path), ['app/public.txt']);
+		assert.match(doc.git.files[0].fingerprints.index, /^[a-f0-9]{64}$/);
+		assert.doesNotMatch(raw, /sibling-secret-name|untracked-private/);
+		writeFileSync(join(b, 'sibling-secret-name.txt'), 'more private changes');
+		git(dir, ['add', 'app-private/sibling-secret-name.txt']);
+		assert.equal((await verifyHandoff(a, { filePath: 'handoff' })).verdict, 'current');
+		// Legacy or malicious snapshots may contain sibling paths; no lookup or
+		// path disclosure is allowed even in warnings and stale reasons.
+		doc.git.files.push({ path: 'app-private/sibling-secret-name.txt', status: 'M ', staged: true, unstaged: false, untracked: false, conflicted: false, fingerprints: { index: null, worktree: null } });
+		writeFileSync(join(a, 'handoff', 'legacy.json'), JSON.stringify(doc));
+		const report = await verifyHandoff(a, { filePath: 'handoff/legacy.json' });
+		assert.notEqual(report.verdict, 'current');
+		assert.doesNotMatch(JSON.stringify(report), /sibling-secret-name|untracked-private/);
 	} finally { cleanup(dir); }
 });

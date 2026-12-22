@@ -16,7 +16,7 @@ Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2` と `0.3.0-rc.
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # または
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 デスクトップ版は「プラグイン」からローカルディレクトリまたはインストールパッケージを追加します。新しいセッションで 3 つのツールが利用できます。`commands` サービスがあるプロファイルではスラッシュコマンドも登録されます。
@@ -89,6 +89,10 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 ### 既知の制限
 
 - コミット・ブランチ・変更ファイル一覧とインデックス／作業ツリーの SHA-256 指紋を比較します。Git 状態が同じでも内容の変更を検出します。旧版の変更ファイル、機密パス、シンボリックリンク、安全に測定できないファイルは `unverifiable`（明確な不一致があれば `stale`）になります。
+- **Git の隔離**：状態とインデックスの確認には最小限の一時設定を使い、外部フィルター、fsmonitor、フック、ネットワークプロトコルを実行しません。独自フィルター、外部設定、再現できないインデックスやサブモジュール状態は `unverified` / `unverifiable` とします。
+- **作業範囲**：現在の作業ディレクトリ内の変更とインデックス指紋のみを収集します。旧記録の範囲外パスは名前を表示せずに除外します。HEAD とブランチはリポジトリ全体の情報で、パス表記は Schema 1.1 互換のリポジトリ相対形式です。
+- **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。不一致の新形式は拒否し、マーカーのない旧形式は警告付きで読み込みます。欠落・不明なペアは完全一致と判定しません。電子署名ではありません。
+- **書き込み中断**：排他的な `.dsh-handoff-write.lock` の下で両ファイルを準備し、通常の上書き失敗時は復元を試みます。中断や復元失敗時にはマーカーを残し、読み込みを拒否します。実行中の出力処理がないことを確認し、同じディレクトリの隠し `.bak` バックアップを確認して不完全なファイルを復元または移動し、マーカーを削除して再出力してください。二つのファイルは一つの原子的な操作では置換できません。
 - 新規出力はスキーマ `1.1` です。旧版 `1.0` も読み込めますが、旧プラグインは新形式を読み込めません。
 - クラウド同期、UI、アカウント移行、Codex / Claude Code のネイティブセッション復元は未対応。
 
@@ -102,7 +106,7 @@ npm run build
 npm test
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.2.tgz
 ```
 
 `npm test` では `git` が `PATH` にある必要があります。

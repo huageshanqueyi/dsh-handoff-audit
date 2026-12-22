@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -43,7 +43,7 @@ git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 将 `web` 替换为你正在使用的 DSH profile。桌面版也可从「插件」页添加生成的本地安装包。安装后新开 DSH 会话即可使用三个工具。
@@ -99,6 +99,10 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 - **路径和覆盖保护**：限制在工作区内读写、拒绝路径穿越及不安全的符号链接；默认不覆盖已有交接文件。
 - **凭据保护**：跳过已知敏感路径的文件内容，并对常见 Token、密码、Cookie、密钥及敏感 URL 尽力脱敏。分享前仍须人工检查。
 - **核验范围**：仅针对 Git 报告的改动文件；普通文件指纹每个最多 16 MiB，总计最多 128 MiB。超限或不安全文件无法完整核验；不同系统的换行符也可能导致指纹不同。
+- **Git 安全隔离**：状态和索引检查使用临时、最小化配置，禁止外部过滤器、fsmonitor、钩子和网络协议。发现自定义过滤器、外部配置、无法复现的索引或子模块状态时返回 `unverified` / `unverifiable`，不会执行仓库命令。
+- **子目录边界**：仅采集当前工作区内的改动和暂存区指纹，核验忽略旧记录中的越界路径且不展示其名称；Commit 与分支仍属于整个仓库。路径保持仓库相对格式以兼容 Schema 1.1。
+- **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。无标记旧文件仍可读取并提示，缺失或无法确认配对时不得判为完全一致。该标记不是数字签名。
+- **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
 - **格式兼容**：新导出 Schema 1.1，支持读取 1.0；旧插件无法读取新版格式，且旧版改动文件缺少内容指纹。两个交接文件各限 1 MiB。
 
 `current` 不代表项目无缺陷、测试通过或交接来源经过身份验证。本插件不支持云同步、自动恢复其他 Agent 原生会话或自动后台导出。
@@ -109,7 +113,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.1.1.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 自动化 CI 覆盖 Linux / Windows、Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实宿主测试的运行方法见[详细使用文档](docs/USAGE.zh.md)。

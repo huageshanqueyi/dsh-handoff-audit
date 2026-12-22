@@ -1,9 +1,10 @@
 /** handoff_export implementation: collect Git state and write HANDOFF.md + handoff.json. */
 import { randomUUID } from 'node:crypto';
-import { lstat, open, rename, unlink } from 'node:fs/promises';
+import { lstat, open, rename, unlink, link, copyFile } from 'node:fs/promises';
 import { HandoffError } from './errors.js';
 import { inspectGit } from './git.js';
-import { renderHandoffMarkdown } from './markdown.js';
+import { PAIR_LOCK, renderPairedMarkdown } from './pair.js';
+import { constants } from 'node:fs';
 import {
 	childPath,
 	ensureOutputDirectory,
@@ -41,8 +42,10 @@ async function writeExclusive(target: string, content: string, display: string):
 	try {
 		handle = await open(target, 'wx');
 		await handle.writeFile(content, 'utf8');
+		await handle.sync();
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
+		if (handle) { await handle.close().catch(() => undefined); await unlink(target).catch(() => undefined); }
 		if (code === 'EEXIST') {
 			throw new HandoffError('OUTPUT_EXISTS', `输出文件已存在，默认不覆盖：${display}。请设置 overwrite=true（需用户明确允许）或更换 outputDir。`);
 		}
@@ -52,65 +55,56 @@ async function writeExclusive(target: string, content: string, display: string):
 	}
 }
 
-async function writePair(
+// Two paths cannot be atomically renamed together. A persistent writer marker
+// blocks readers during publication or after an interrupted export. Stage both
+// files first and retain exact backups until both replacements succeed.
+export async function writePair(
 	outputDir: string,
 	files: Array<{ name: string; content: string }>,
 	overwrite: boolean,
+	replace: typeof rename = rename,
 ): Promise<boolean> {
-	const targets = files.map((file) => ({
-		...file,
-		absolute: childPath(outputDir, file.name),
-	}));
-	let anyExisting = false;
-	for (const target of targets) {
-		const exists = await checkExistingTarget(target.absolute, target.name);
-		anyExisting = anyExisting || exists;
-	}
-	if (anyExisting && !overwrite) {
-		throw new HandoffError(
-			'OUTPUT_EXISTS',
-			`输出目录中已存在 HANDOFF.md 或 handoff.json。为避免覆盖，请设置 overwrite=true（需用户明确允许），或更换 outputDir。`,
-		);
-	}
-
-	if (!overwrite) {
-		const written: string[] = [];
-		try {
-			for (const target of targets) {
-				await writeExclusive(target.absolute, target.content, target.name);
-				written.push(target.absolute);
-			}
-		} catch (error) {
-			for (const path of written) await unlink(path).catch(() => undefined);
-			throw error;
-		}
-		return false;
-	}
-
-	const staged: Array<{ temp: string; absolute: string; name: string }> = [];
+	const lock = childPath(outputDir, PAIR_LOCK);
+	try { await writeExclusive(lock, 'handoff pair write in progress\n', PAIR_LOCK); }
+	catch (error) { if (error instanceof HandoffError && error.code === 'OUTPUT_EXISTS') throw new HandoffError('HANDOFF_PAIR_INCOMPLETE', '已有交接写入正在进行或中断；请检查目录后手动恢复。'); throw error; }
+	const targets = files.map(file => ({ ...file, absolute: childPath(outputDir, file.name), temp: '', backup: '', existed: false, published: false }));
+	let preserve = false;
 	try {
+		for (const target of targets) target.existed = await checkExistingTarget(target.absolute, target.name);
+		const anyExisting = targets.some(target => target.existed);
+		if (anyExisting && !overwrite) throw new HandoffError('OUTPUT_EXISTS', '输出目录中已存在 HANDOFF.md 或 handoff.json；默认不覆盖。');
 		for (const target of targets) {
-			const temp = childPath(outputDir, `.${target.name}.${randomUUID()}.tmp`);
-			await writeExclusive(temp, target.content, target.name);
-			staged.push({ temp, absolute: target.absolute, name: target.name });
-		}
-		for (let index = 0; index < staged.length; index++) {
-			const item = staged[index] as { temp: string; absolute: string; name: string };
-			try {
-				await rename(item.temp, item.absolute);
-				staged[index] = { ...item, temp: '' };
-			} catch (error) {
-				const code = (error as NodeJS.ErrnoException).code;
-				throw new HandoffError(
-					'OUTPUT_WRITE_FAILED',
-					`替换 ${item.name} 失败：${code ?? 'unknown error'}${index > 0 ? '；此前文件可能已更新，请检查输出目录。' : ''}`,
-				);
+			target.temp = childPath(outputDir, `.${target.name}.${randomUUID()}.tmp`);
+			await writeExclusive(target.temp, target.content, target.name);
+			if (target.existed) {
+				target.backup = childPath(outputDir, `.${target.name}.${randomUUID()}.bak`);
+				await copyFile(target.absolute, target.backup, constants.COPYFILE_EXCL);
 			}
+		}
+		for (const target of targets) {
+			if (target.existed) await replace(target.temp, target.absolute);
+			else await link(target.temp, target.absolute); // exclusive publish, no clobber
+			target.published = true;
 		}
 		return anyExisting;
+	} catch (error) {
+		for (const target of targets.slice().reverse()) {
+			if (!target.published) continue;
+			try {
+				if (target.existed) await rename(target.backup, target.absolute);
+				else await unlink(target.absolute);
+			} catch { preserve = true; }
+		}
+		if (preserve) throw new HandoffError('HANDOFF_PAIR_INCOMPLETE', '交接写入失败且无法完全恢复；保留写入标记与备份，请人工恢复后重试。');
+		if (error instanceof HandoffError) throw error;
+		throw new HandoffError('OUTPUT_WRITE_FAILED', '交接文件写入失败；已恢复原有文件或移除本次创建的文件。');
 	} finally {
-		for (const item of staged) {
-			if (item.temp.length > 0) await unlink(item.temp).catch(() => undefined);
+		if (!preserve) {
+			for (const target of targets) {
+				if (target.temp) await unlink(target.temp).catch(() => undefined);
+				if (target.backup) await unlink(target.backup).catch(() => undefined);
+			}
+			await unlink(lock).catch(() => undefined);
 		}
 	}
 }
@@ -142,7 +136,7 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	const document = validated.document;
 	redactionApplied ||= validated.redactedDuringImport;
 	document.security.redactionApplied = redactionApplied;
-	const markdown = renderHandoffMarkdown(document);
+	const markdown = renderPairedMarkdown(document);
 	const json = `${JSON.stringify(document, null, 2)}\n`;
 	if (Buffer.byteLength(json, 'utf8') > MAX_HANDOFF_BYTES || Buffer.byteLength(markdown, 'utf8') > MAX_HANDOFF_BYTES) {
 		throw new HandoffError('HANDOFF_TOO_LARGE', '交接内容超过 1 MiB；请精简交接信息或减少工作区改动后重试。未写入任何交接文件。');

@@ -6,6 +6,8 @@ export interface LoadedHandoff extends ValidatedHandoff {
     /** JSON file actually parsed, relative to the workspace root. */
     sourcePath: string;
     root: WorkspaceRoot;
+    pairWarnings: string[];
+    pairUncertain: boolean;
 }
 /**
  * Load a handoff JSON selected by the user. The input may be:

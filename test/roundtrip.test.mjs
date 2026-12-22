@@ -167,3 +167,52 @@ test('非 Git 工作区：导入可读但核验返回 unverifiable', async () =>
 		cleanup(dir);
 	}
 });
+
+test('配对完整性：编辑任一文件、混用两次导出、标记写入中断均被识别', async () => {
+	const dir = makeTempDir('pair');
+	try {
+		initRepo(dir);
+		writeFileSync(join(dir, 'a.txt'), 'a');
+		commitAll(dir);
+		await exportHandoff(dir, baseExportArgs({ outputDir: 'one' }));
+		await exportHandoff(dir, baseExportArgs({ outputDir: 'two', projectGoal: 'different goal' }));
+		const md = join(dir, 'one', 'HANDOFF.md'), json = join(dir, 'one', 'handoff.json');
+		const oldMd = readFileSync(md, 'utf8'), oldJson = readFileSync(json, 'utf8');
+		assert.match(oldMd, /dsh-handoff-pair-v1: [a-f0-9]{64}/);
+		for (const [target, contents] of [[md, oldMd.replace('demo-project', 'wrong-project')], [json, readFileSync(join(dir, 'two', 'handoff.json'), 'utf8')], [md, readFileSync(join(dir, 'two', 'HANDOFF.md'), 'utf8')]]) {
+			writeFileSync(target, contents);
+			for (const selection of ['one', 'one/HANDOFF.md', 'one/handoff.json']) {
+				await assert.rejects(() => importHandoff(dir, { filePath: selection }), e => e.code === 'HANDOFF_PAIR_MISMATCH');
+				await assert.rejects(() => verifyHandoff(dir, { filePath: selection }), e => e.code === 'HANDOFF_PAIR_MISMATCH');
+			}
+			writeFileSync(md, oldMd); writeFileSync(json, oldJson);
+		}
+		const lock = join(dir, 'one', '.dsh-handoff-write.lock');
+		writeFileSync(lock, 'simulated interruption');
+		await assert.rejects(() => importHandoff(dir, { filePath: 'one' }), e => e.code === 'HANDOFF_PAIR_INCOMPLETE');
+		await assert.rejects(() => verifyHandoff(dir, { filePath: 'one/HANDOFF.md' }), e => e.code === 'HANDOFF_PAIR_INCOMPLETE');
+		await assert.rejects(() => exportHandoff(dir, baseExportArgs({ outputDir: 'one', overwrite: true })), e => e.code === 'HANDOFF_PAIR_INCOMPLETE');
+		rmSync(lock);
+		rmSync(md);
+		const single = await importHandoff(dir, { filePath: 'one/handoff.json' });
+		assert.ok(single.warnings.some(w => w.includes('缺少 HANDOFF.md')));
+		assert.notEqual((await verifyHandoff(dir, { filePath: 'one' })).verdict, 'current');
+	} finally { cleanup(dir); }
+});
+
+test('配对覆盖第二个文件失败时恢复旧文件并清理写入标记', async () => {
+	const dir = makeTempDir('pair-rollback');
+	try {
+		await exportHandoff(dir, baseExportArgs({ outputDir: '.' }));
+		const oldMd = readFileSync(join(dir, 'HANDOFF.md'), 'utf8'), oldJson = readFileSync(join(dir, 'handoff.json'), 'utf8');
+		const { writePair } = await import('../lib/export.js');
+		const { rename, readdir } = await import('node:fs/promises');
+		let calls = 0;
+		await assert.rejects(() => writePair(dir, [{ name: 'HANDOFF.md', content: 'new md' }, { name: 'handoff.json', content: 'new json' }], true,
+			async (from, to) => { if (++calls === 2) throw Object.assign(new Error('synthetic second rename failure'), { code: 'EIO' }); await rename(from, to); }), e => e.code === 'OUTPUT_WRITE_FAILED');
+		assert.equal(readFileSync(join(dir, 'HANDOFF.md'), 'utf8'), oldMd);
+		assert.equal(readFileSync(join(dir, 'handoff.json'), 'utf8'), oldJson);
+		assert.deepEqual((await readdir(dir)).sort(), ['HANDOFF.md', 'handoff.json']);
+		assert.equal((await importHandoff(dir, { filePath: 'HANDOFF.md' })).ok, true);
+	} finally { cleanup(dir); }
+});

@@ -5,6 +5,18 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-22
+
+### Security
+- Isolate Git status/index inspection from repository, global and system executable configuration; disable external fsmonitor, hooks, lazy fetch and protocols. Unsupported filter/configuration or submodule states fail closed as unverified.
+- Restrict changed-file paths, index fingerprints, file existence checks and verification details to the canonical current workspace, including when sibling directories share a repository.
+
+### Fixed
+- Bind newly exported Markdown to its JSON with a SHA-256 pair marker and verify the rendered Markdown; refuse mismatched new pairs and warn about legacy or incomplete pairs.
+- Stage both files before publishing; coordinate readers/writers with an exclusive persistent marker and restore original files on ordinary publication failure. Interrupted or unsuccessful rollback requires manual recovery rather than silent import.
+- Preserve Schema 1.1 and legacy 1.0 compatibility, all existing tools, and Chinese, English and Japanese documentation.
+- Add regression tests for executable Git configuration, sibling-directory privacy, mixed or interrupted handoff pairs and failure recovery.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed

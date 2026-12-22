@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-audit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "跨 AI Agent 的开发任务交接与审计插件：导出 HANDOFF.md / handoff.json，导入并校验交接文件，只读核验当前工作区是否过期。",
   "type": "module",
   "main": "lib/index.js",

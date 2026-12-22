@@ -1,5 +1,5 @@
 /** Locate, read and strictly validate a handoff.json selected by the user. */
-import { open } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { TextDecoder } from 'node:util';
@@ -9,6 +9,7 @@ import { sanitizeAndRedact } from './redact.js';
 import { validateHandoffDocument, type ValidatedHandoff } from './schema.js';
 import { sensitivePath } from './fingerprint.js';
 import { MAX_HANDOFF_BYTES } from './types.js';
+import { checkPair, PAIR_LOCK } from './pair.js';
 
 export interface LoadedHandoff extends ValidatedHandoff {
 	/** Path the user selected, relative to the workspace root. */
@@ -16,6 +17,8 @@ export interface LoadedHandoff extends ValidatedHandoff {
 	/** JSON file actually parsed, relative to the workspace root. */
 	sourcePath: string;
 	root: WorkspaceRoot;
+	pairWarnings: string[];
+	pairUncertain: boolean;
 }
 
 async function readBoundedUtf8(absolute: string, display: string, signal?: AbortSignal): Promise<string> {
@@ -56,6 +59,15 @@ async function readBoundedUtf8(absolute: string, display: string, signal?: Abort
 	}
 }
 
+async function assertPairNotWriting(directory: string): Promise<void> {
+	try {
+		await lstat(childPath(directory, PAIR_LOCK));
+		throw new HandoffError('HANDOFF_PAIR_INCOMPLETE', '交接目录有未完成的写入或正在导出；确认没有导出进程后检查备份并重新导出。');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+	}
+}
+
 function parseJson(text: string, display: string): unknown {
 	const withoutBom = text.replace(/^\uFEFF/, '');
 	if (withoutBom.trim().length === 0) throw new HandoffError('INVALID_JSON', `交接文件为空：${display}`);
@@ -86,10 +98,12 @@ export async function loadHandoff(
 	let jsonRelative = selected.relative;
 
 	if (selected.kind === 'directory') {
+		await assertPairNotWriting(selected.absolute);
 		const jsonAbsolute = childPath(selected.absolute, 'handoff.json');
 		const resolved = await resolveExisting(root.absolute, jsonAbsolute, 'filePath', { allowDirectory: false });
 		jsonRelative = resolved.relative;
 	} else if (basename(selected.absolute).toLowerCase().endsWith('.md')) {
+		await assertPairNotWriting(dirname(selected.absolute));
 		const sibling = childPath(dirname(selected.absolute), 'handoff.json');
 		try {
 			const resolved = await resolveExisting(root.absolute, sibling, 'filePath', { allowDirectory: false });
@@ -109,14 +123,40 @@ export async function loadHandoff(
 	if (!source.relative.toLowerCase().endsWith('.json') || sensitivePath(source.relative)) {
 		throw new HandoffError('INVALID_HANDOFF_PATH', '只能读取工作区中的非凭据型 JSON 交接文件。');
 	}
+	const directory = dirname(source.absolute);
+	await assertPairNotWriting(directory);
 	const text = await readBoundedUtf8(source.absolute, source.relative, options.signal);
 	options.signal?.throwIfAborted();
 	const parsed = parseJson(text, source.relative);
 	const validated = validateHandoffDocument(parsed);
+	const pairWarnings: string[] = [];
+	let pairUncertain = false;
+	const markdownSelected = selected.kind === 'file' && basename(selected.absolute).toLowerCase().endsWith('.md');
+	const canonicalJson = basename(source.absolute).toLowerCase() === 'handoff.json';
+	if (markdownSelected || canonicalJson) {
+		const markdownPath = markdownSelected ? selected.absolute : childPath(directory, 'HANDOFF.md');
+		try {
+			const md = await resolveExisting(root.absolute, markdownPath, 'HANDOFF.md', { allowDirectory: false });
+			if (sensitivePath(md.relative)) throw new HandoffError('INVALID_HANDOFF_PATH', '不能读取凭据型 Markdown 文件。');
+			const markdown = await readBoundedUtf8(md.absolute, md.relative, options.signal);
+			const result = checkPair(markdown, parsed, validated.document);
+			if (result === 'mismatch') throw new HandoffError('HANDOFF_PAIR_MISMATCH', 'HANDOFF.md 与 handoff.json 内容不匹配；请重新导出完整文件对。');
+			if (result === 'legacy_mismatch') { pairUncertain = true; pairWarnings.push('旧版或无配对标记的 HANDOFF.md 与 JSON 渲染结果不一致，不能确认两者配对；仅使用 JSON 数据，请先人工核对或重新导出。'); }
+			if (result === 'legacy') pairWarnings.push('旧版交接没有配对完整性标记，已按兼容模式读取；请重新导出以启用校验。');
+		} catch (error) {
+			if (!markdownSelected && error instanceof HandoffError && error.code === 'PATH_NOT_FOUND') {
+				pairUncertain = true;
+				pairWarnings.push('同目录缺少 HANDOFF.md，无法验证文件配对完整性；仅按 JSON 兼容模式读取。');
+			} else throw error;
+		}
+	}
+	await assertPairNotWriting(directory);
 	return {
 		...validated,
 		selectedPath: selected.relative,
 		sourcePath: source.relative,
 		root,
+		pairWarnings,
+		pairUncertain,
 	};
 }

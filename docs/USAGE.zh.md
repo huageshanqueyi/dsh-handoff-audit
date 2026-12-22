@@ -18,7 +18,7 @@
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # 或从 GitHub Release / npm pack 生成的 tarball 安装
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.1.2.tgz
 ```
 
 将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify` 三个工具。如果当前 profile 挂载了 `commands` 服务，也会出现三个斜杠指令。
@@ -235,6 +235,10 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.1.tgz
 
 - 核验比较 Commit、分支、文件清单和改动文件的暂存区与工作区 SHA-256 指纹，即使 Git 状态码不变也能发现内容漂移。旧版 1.0 的改动文件、敏感路径、符号链接和不可安全读取的文件会返回 `unverifiable`（存在确定的不一致时仍返回 `stale`）。
 - `handoff_verify` 会在比较前排除当前交接文件自身（以及同名 `handoff.json` 同目录的 `HANDOFF.md`），因此紧接导出后运行核验不会被交接产物误判为新增未跟踪文件。
+- **Git 安全隔离**：状态和索引检查使用临时、最小化配置，禁止外部过滤器、fsmonitor、钩子和网络协议。发现自定义过滤器、外部配置、无法复现的索引或子模块状态时返回 `unverified` / `unverifiable`，不会执行仓库命令。
+- **子目录边界**：仅采集当前工作区内的改动和暂存区指纹，核验忽略旧记录中的越界路径且不展示其名称；Commit 与分支仍属于整个仓库。路径保持仓库相对格式以兼容 Schema 1.1。
+- **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。无标记旧文件仍可读取并提示，缺失或无法确认配对时不得判为完全一致。该标记不是数字签名。
+- **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
 - 新导出使用 schema `1.1`；兼容读取 `1.0`。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
 - 没有云同步、复杂 UI 或自动后台导出。
 
@@ -252,7 +256,7 @@ npm run test:dsh -- /path/to/dsh-install
 
 # 真实隔离 profile 安装/调用/卸载测试
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.2.tgz
 ```
 
 运行 `npm test` 时应确保 `git` 在 `PATH` 中，因为测试会在工作区内创建临时 Git 仓库。
@@ -267,5 +271,7 @@ npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.1.tgz
 | `INVALID_HANDOFF` / `INVALID_HANDOFF_KIND` | 文件结构、字段类型或状态值不合法，或包含不允许的原始对话/代码声明。 |
 | `HANDOFF_TOO_LARGE` | 交接文件超过 1 MiB，请重新导出或拆分内容。 |
 | `PATH_TRAVERSAL` / `PATH_OUTSIDE_WORKSPACE` / `PATH_SYMLINK_REJECTED` | 路径越界或经过符号链接。请把交接文件放在工作区内真实目录中。 |
+| `HANDOFF_PAIR_MISMATCH` | 保留同一次导出的两个文件；不可混用或手动修改配对文件。 |
+| `HANDOFF_PAIR_INCOMPLETE` | 检查是否仍在写入；按恢复说明检查备份，恢复后重新导出。 |
 | `HANDOFF_JSON_MISSING` | 选择了 `HANDOFF.md`，但同目录缺少 `handoff.json`；请同时保留两个导出文件。 |
 | `verdict: stale` | 当前 Commit、分支、工作区改动或文件存在性与交接记录不一致；请阅读 `checks` 与 `staleReasons` 后再决定是否继续或重新导出。 |
