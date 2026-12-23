@@ -355,7 +355,7 @@ export async function inspectGit(
 		const core = ['[core]', `repositoryformatversion = ${objectFormat === 'sha256' ? 1 : 0}`, 'bare = false'];
 		for (const key of ['filemode', 'ignorecase', 'symlinks', 'autocrlf', 'precomposeunicode']) {
 			const value = config.get('core.' + key);
-			if (value && /^(true|false|input|yes|no|0|1)$/i.test(value)) core.push(`${key} = ${value}`);
+			if (value && /^(true|false|input|yes|no|on|off|0|1)$/i.test(value)) core.push(`${key} = ${value}`);
 		}
 		if (objectFormat === 'sha256') core.push('[extensions]', 'objectformat = sha256');
 		await writeFile(join(sandbox, 'config'), core.join('\n') + '\n');
@@ -410,7 +410,10 @@ export async function inspectGit(
 		rawFiles.some(file => sensitiveMetadata(file.path) || (file.originalPath !== undefined && sensitiveMetadata(file.originalPath)));
 	const index = indexRun.code === 0 && !indexRun.timedOut && indexRun.errorCode === undefined
 		? indexFingerprints(indexRun.stdout) : null;
-	const fingerprint = createWorktreeFingerprinter(await realpath(repoRoot), workspaceRoot, options.signal);
+	const modeValue = config.get('core.filemode') ?? 'true';
+	if (!/^(true|false|yes|no|on|off|0|1)$/i.test(modeValue)) return unavailable('无法确认 Git 可执行位配置，未采集文件。', 'GIT_UNAVAILABLE');
+	const trackFileMode = /^(true|yes|on|1)$/i.test(modeValue);
+	const fingerprint = createWorktreeFingerprinter(await realpath(repoRoot), workspaceRoot, trackFileMode, options.signal);
 	const files: GitFileChange[] = [];
 	for (const [i, file] of rawFiles.entries()) {
 		options.signal?.throwIfAborted();
@@ -424,7 +427,7 @@ export async function inspectGit(
 			...(redactOriginal ? { originalPath: `[REDACTED ORIGINAL PATH ${i + 1}]` } : {}),
 			fingerprints: {
 				index: skip || index === null ? null : index.get(file.path) ?? ABSENT_INDEX,
-				worktree: skip ? null : await fingerprint(file.path),
+				...(skip ? { worktree: null, worktreeMode: null } : await fingerprint(file.path)),
 			},
 		});
 	}

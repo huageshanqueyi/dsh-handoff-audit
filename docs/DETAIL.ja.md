@@ -1,6 +1,9 @@
 # ハンドオフ監査（dsh-handoff-audit）
 
-DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
+**v0.2.1 セキュリティ更新（未公開）**：ハードリンクを拒否し、JSON エラーに原文を表示せず、POSIX で出力・一時・バックアップを 0600 に制限します。Windows はディレクトリの ACL を継承するため非公開の作業領域を使用してください。Schema 1.3 は実行ビットを検証し、1.0–1.2 も読み込めますが変更ファイルがある旧記録は unverifiable。双方が Git の実行ビットを無視する場合は対象外、設定が異なるか不明な場合は unverifiable です。
+
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.3 adds worktree mode validation; reads 1.0–1.2.
 
 `dsh-handoff-audit` は DSH・Codex・Claude Code 間で開発タスクを引き継ぐためのローカルなハンドオフファイルを生成・検証する DSH プラグインです。次の Agent は元の会話なしで進捗、制約、失敗した方法、次の作業を理解できます。
 
@@ -39,13 +42,13 @@ Git リポジトリでない作業ディレクトリでも基本的なハンド�
 - **インデックスの非表示フラグ**：作業範囲内の `assume-unchanged` と `skip-worktree` を検出し、元のインデックスを変更せずに `unverified` / `unverifiable` とします。
 - **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。独自の JSON ファイル名も同じディレクトリの HANDOFF.md と照合し、不一致を拒否します。欠落またはマーカーのないペアは警告付きで読み込めますが、完全一致とは判定しません。電子署名ではありません。
 - **書き込み中断**：排他的な `.dsh-handoff-write.lock` の下で両ファイルを準備し、通常の上書き失敗時は復元を試みます。中断や復元失敗時にはマーカーを残し、読み込みを拒否します。実行中の出力処理がないことを確認し、同じディレクトリの隠し `.bak` バックアップを確認して不完全なファイルを復元または移動し、マーカーを削除して再出力してください。二つのファイルは一つの原子的な操作では置換できません。
-- 新規出力はスキーマ `1.2` です。旧版 `1.0`、`1.1` も読み込めますが、旧形式は作業範囲を特定できず、旧プラグインは新形式を読み込めません。
+- 新規出力はスキーマ `1.3` です。旧版 `1.0`、`1.1`、`1.2` も読み込めますが、旧形式は作業範囲を特定できず、旧プラグインは新形式を読み込めません。
 - クラウド同期、UI パネル、アカウント移行、Codex / Claude Code のネイティブセッション取り込みは行いません。
 
 ## インストールと使い方
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 デスクトップ版では「プラグイン」からローカルディレクトリまたはパッケージを追加します。詳細な引数表・コマンド構文・JSON 構造は `docs/USAGE.ja.md`、サンプルは `examples/` を参照してください。

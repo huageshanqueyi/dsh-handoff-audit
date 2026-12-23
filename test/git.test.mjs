@@ -217,7 +217,7 @@ test('敏感文件只记录 Git 元数据，不生成内容指纹；结果不得
 		writeFileSync(join(dir, '.env'), 'synthetic dummy value');
 		await exportHandoff(dir, baseExportArgs());
 		const doc = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
-		assert.deepEqual(doc.git.files.find(file => file.path === '.env').fingerprints, { index: null, worktree: null });
+		assert.deepEqual(doc.git.files.find(file => file.path === '.env').fingerprints, { index: null, worktree: null, worktreeMode: null });
 		assert.equal(JSON.stringify(doc).includes('synthetic dummy value'), false);
 		const verdict = await verifyHandoff(dir, { filePath: 'handoff' });
 		assert.equal(verdict.verdict, 'unverifiable');
@@ -329,6 +329,7 @@ test('兄弟工作区：状态、暂存指纹、核验输出均只包含所选�
 		// path disclosure is allowed even in warnings and stale reasons.
 		doc.git.files.push({ path: 'app-private/sibling-secret-name.txt', status: 'M ', staged: true, unstaged: false, untracked: false, conflicted: false, fingerprints: { index: null, worktree: null } });
 		doc.schemaVersion = '1.1'; delete doc.git.workspacePath;
+		for (const file of doc.git.files) delete file.fingerprints.worktreeMode;
 		const { renderPairedMarkdown } = await import('../lib/pair.js');
 		writeFileSync(join(a, 'handoff', 'legacy.json'), JSON.stringify(doc));
 		writeFileSync(join(a, 'handoff', 'HANDOFF.md'), renderPairedMarkdown(doc));

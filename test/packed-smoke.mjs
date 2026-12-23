@@ -20,7 +20,7 @@ try {
 	assert.equal(installed.status,0,installed.stderr);
 	const packageDir=join(prefix,'node_modules','dsh-handoff-audit');
 	const pkg=JSON.parse(readFileSync(join(packageDir,'package.json'),'utf8'));
-	assert.equal(pkg.version,'0.2.0');
+	assert.equal(pkg.version,'0.2.1');
 	assert.equal(pkg.bin['handoff-audit'],'lib/cli.js');
 	const bin=join(packageDir,pkg.bin['handoff-audit']);
 	const shim=join(prefix,'node_modules','.bin',process.platform==='win32'?'handoff-audit.cmd':'handoff-audit');
@@ -28,7 +28,7 @@ try {
 	if (process.platform!=='win32') {
 		const version=spawnSync(shim,['--version'],{encoding:'utf8'});
 		assert.equal(version.status,0,version.stderr);
-		assert.equal(version.stdout.trim(),'0.2.0');
+		assert.equal(version.stdout.trim(),'0.2.1');
 	}
 	mkdirSync(workspace);initRepo(workspace);
 	writeFileSync(join(workspace,'source.txt'),'1');commitAll(workspace);

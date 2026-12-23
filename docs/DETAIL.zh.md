@@ -1,6 +1,9 @@
 # 交接审计（dsh-handoff-audit）
 
-DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
+**v0.2.1 安全更新（尚未发布）**：新增硬链接防护、无原文回显的 JSON 错误、POSIX 0600 文件/临时/备份权限，以及 Schema 1.3 可执行位核验。Windows 使用所在目录的 ACL，请选择私有工作区。兼容读取 1.0–1.2；旧版有改动的快照缺少可执行位，返回 unverifiable；两端 Git 均不追踪可执行位时不检查，策略不同或无法确认时返回 unverifiable。
+
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.3 adds worktree mode validation; reads 1.0–1.2.
 
 `dsh-handoff-audit` 为 DeepSeek Harness（DSH）提供跨 AI Agent 的开发任务交接能力：在使用 DSH、Codex 或 Claude Code 开发同一项目时，导出一份标准交接文件，让另一个 Agent 在不依赖原始会话的情况下理解项目进度、约束、失败尝试和下一步任务。
 
@@ -41,7 +44,7 @@ DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-
 - **隐藏索引标记**：在当前工作区检测 `assume-unchanged` 与 `skip-worktree`；发现标记即返回 `unverified` / `unverifiable`，不修改原索引。
 - **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。所有 JSON 文件名（包括自定义名称）都核验同目录 HANDOFF.md。缺失或无标记的文件仍可读取，但明确提示并不得判为完全一致。该标记不是数字签名。
 - **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
-- 新导出使用 schema `1.2`；兼容读取 `1.0` 和 `1.1`，但无法确认旧快照的工作区身份。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
+- 新导出使用 schema `1.3`；兼容读取 `1.0`、`1.1`、`1.2`，但无法确认旧快照的工作区身份。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
 - 不负责云同步、UI 面板、账号/密钥迁移，也不导入 Codex/Claude Code 的原生会话记录。
 - 仅支持模型通过工具或用户通过斜杠指令主动触发；不会自动后台导出。
 
@@ -50,7 +53,7 @@ DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-
 在 DSH 中把插件目录或 `.tgz` 安装到目标 profile，例如：
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 桌面版可在「插件」页选择本地目录或安装包。安装后开新会话即可使用三个工具；斜杠指令取决于当前 profile 是否挂载 `commands` 服务。

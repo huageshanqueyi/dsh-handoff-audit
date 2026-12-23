@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-audit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local cross-agent handoff audit for DeepSeek Harness, OpenAI Codex and Google Antigravity (DSH, CLI and stdio MCP).",
   "type": "module",
   "main": "lib/index.js",

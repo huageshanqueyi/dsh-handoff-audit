@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.2.1 (unreleased)" src="https://img.shields.io/badge/version-0.2.1--unreleased-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -46,14 +46,14 @@ v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.
 dsh plugin --profile web add dsh-handoff-audit@0.2.0
 ```
 
-独立 CLI 可使用 `npm install -g dsh-handoff-audit@0.2.0`。也可下载 Release 中的 `.tgz`，或从 main 构建本地包：
+独立 CLI 可使用 `npm install -g dsh-handoff-audit@0.2.0`。也可下载 Release 中的 `.tgz`，或从当前安全更新分支构建本地包：
 
 ```sh
-git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch fix/security-hardening-021 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 将 `web` 替换为你正在使用的 DSH profile。桌面版也可从「插件」页添加生成的本地安装包。安装后新开 DSH 会话即可使用三个工具。
@@ -100,9 +100,12 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 | `stale` | 发现确定的不一致或文件缺失 |
 | `unverifiable` | 缺少可比较的 Git 信息或安全指纹，无法完整核验 |
 
-任务与测试信息另有三种证据状态：`verified`（调用方附有证据）、`stated`（调用方陈述）、`unverified`（未核实）。插件不会独立执行测试或验证任务声明；Schema 1.1/1.2 通过 `evidenceOrigin: "caller_reported"` 区分证据来源。
+任务与测试信息另有三种证据状态：`verified`（调用方附有证据）、`stated`（调用方陈述）、`unverified`（未核实）。插件不会独立执行测试或验证任务声明；Schema 1.1–1.3 通过 `evidenceOrigin: "caller_reported"` 区分证据来源。
 
 ## 安全与限制
+
+**v0.2.1 安全更新（尚未发布）**：新增硬链接防护、无原文回显的 JSON 错误、POSIX 0600 文件/临时/备份权限，以及 Schema 1.3 可执行位核验。Windows 使用所在目录的 ACL，请选择私有工作区。兼容读取 1.0–1.2；旧版有改动的快照缺少可执行位，返回 unverifiable；两端 Git 均不追踪可执行位时不检查，策略不同或无法确认时返回 unverifiable。
+
 
 - **本地运行**：插件不上传交接文档、不主动发起网络请求，不导出原始会话、完整代码或 Git Diff。
 - **不可信输入**：导入仅解析数据，不执行文件内命令；核验不会修改或还原工作区文件。
@@ -114,7 +117,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 - **隐藏索引标记**：在当前工作区检测 `assume-unchanged` 与 `skip-worktree`；发现标记即返回 `unverified` / `unverifiable`，不修改原索引。
 - **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。所有 JSON 文件名（包括自定义名称）都核验同目录 HANDOFF.md。缺失或无标记的文件仍可读取，但明确提示并不得判为完全一致。该标记不是数字签名。
 - **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
-- **格式兼容**：新导出 Schema 1.2，兼容读取 1.0/1.1；旧插件无法读取新版格式，旧 Schema 缺少工作区身份，1.0 改动文件还缺少内容指纹。两个交接文件各限 1 MiB。
+- **格式兼容**：新导出 Schema 1.3，兼容读取 1.0/1.1/1.2；旧插件无法读取新版格式，旧 Schema 缺少工作区身份，1.0 改动文件还缺少内容指纹。两个交接文件各限 1 MiB。
 
 `current` 不代表项目无缺陷、测试通过或交接来源经过身份验证。本插件不支持云同步、自动恢复其他 Agent 原生会话或自动后台导出。
 
@@ -124,7 +127,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 自动化 CI 覆盖 Linux / Windows / macOS（ARM64、Intel），Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实 Codex CLI 0.180.0 已在 Linux 与两种 macOS 架构通过 App Server 会话内的直接 MCP 调用。Antigravity 1.6.2 已验证安装及 MCP 配置注册；尚未验证登录后模型自主调用。Codex 模型自主调用和三个平台真实模型会话的完整双向交接同样待验证，SDK 协议测试不能替代它们。详见[双向交接测试范围](docs/CROSS-AGENT.md)与[详细使用文档](docs/USAGE.zh.md)。

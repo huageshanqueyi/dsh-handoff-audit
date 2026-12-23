@@ -99,7 +99,7 @@ try {
 	}
 	const pair={filePath:'handoff/handoff.json'};
 	const output=await call('export',{sourceAgent:'Codex',projectGoal:'Actual Codex direct tool call test',outputDir:'handoff'});
-	assert.equal(output.schemaVersion,'1.2');
+	assert.equal(output.schemaVersion,'1.3');
 	assert.equal(output.gitVerification,'verified');
 	assert.equal(JSON.parse(readFileSync(join(workspace,pair.filePath),'utf8')).sourceAgent,'Codex');
 	assert.equal((await call('import',pair)).untrusted,true);

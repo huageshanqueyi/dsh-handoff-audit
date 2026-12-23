@@ -1,6 +1,6 @@
 # 跨 Agent 双向交接 / Cross-agent handoff
 
-Same core, same Schema 1.2 (read 1.0/1.1), same pair. DSH uses native tools; Codex and Antigravity use MCP or CLI. No conversation migration or cloud sync.
+Same core, same Schema 1.3 (read 1.0–1.2), same pair. DSH uses native tools; Codex and Antigravity use MCP or CLI. No conversation migration or cloud sync. All sending and receiving hosts should upgrade together; v0.2.0 cannot read Schema 1.3. The 0.2.1 security update is unreleased.
 
 | Surface | Export | Import | Verify |
 | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ Same core, same Schema 1.2 (read 1.0/1.1), same pair. DSH uses native tools; Cod
 
 ## Prerequisites
 
-Install a trusted 0.2.0 local package, open matching repository-relative workspaces, and configure the recipient's server with an explicit absolute local project root. Install the shared Skill before taking a snapshot. Pair integrity is not a signature; claims and sourceAgent are caller-reported. Transfer both files manually (and the actual relevant code state via your own authorized workflow). Don't commit the handoff pair inadvertently; you can agree on a dedicated ignored handoff directory first. Relative identity is not proof that two repositories are the same owner.
+Install the same trusted package version on all hosts (0.2.1 for Schema 1.3), open matching repository-relative workspaces, and configure the recipient's server with an explicit absolute local project root. Install the shared Skill before taking a snapshot. Pair integrity is not a signature; claims and sourceAgent are caller-reported. Transfer both files manually (and the actual relevant code state via your own authorized workflow). Don't commit the handoff pair inadvertently; you can agree on a dedicated ignored handoff directory first. Relative identity is not proof that two repositories are the same owner.
 
 ## Example: Codex → Antigravity → DSH → Codex
 

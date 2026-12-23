@@ -2,6 +2,8 @@
 
 本项目使用 Codex 官方支持的本地 stdio MCP 与 Agent Skill；不是已上架的 Codex 插件。Codex CLI、桌面客户端或扩展的本地配置依宿主版本而异。要求本机 Node.js 22.19+ (22.x) 或 24+、Git、可访问项目的 Codex；不需要在本服务中配置 API Key。
 
+v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、npm pack，再将安装命令中的 npm 包名替换为生成的 v0.2.1 本地 tgz。三个宿主均需升级后才能读取 Schema 1.3。
+
 ## 1. 安装固定版本到独立工具目录（Windows 优先）
 
 **v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0)**。以下使用明确版本；也可以从 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0) 下载真实 tgz，或从 main 构建并将安装命令中的包名替换为本地 tgz 路径。PowerShell 7：

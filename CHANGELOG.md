@@ -5,6 +5,14 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - Unreleased
+
+### Security
+- Reject hardlinked JSON and Markdown and existing linked export targets; check file identity and modification state before/after bounded reads. Never echo JSON syntax-error snippets.
+- Create handoff files, temporary files, writer markers and rollback backups with POSIX mode 0600. Windows uses the directory's inherited ACL; choose a private workspace.
+- Schema 1.3 records `fingerprints.worktreeMode` alongside existing SHA-256 values. Mode-only changes are stale when Git tracks the executable bit; different tracking policies or unknown modes are unverifiable. Read 1.0–1.2; legacy dirty snapshots are unverifiable until re-exported.
+- Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. No real Antigravity model sign-in validation is claimed.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

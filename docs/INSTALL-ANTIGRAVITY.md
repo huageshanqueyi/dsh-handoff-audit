@@ -2,6 +2,8 @@
 
 使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主；远程 Agent 必须在远程机器上安装服务并另行设置其项目路径。
 
+v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、npm pack，再将安装命令中的 npm 包名替换为生成的 v0.2.1 本地 tgz。三个宿主均需升级后才能读取 Schema 1.3。
+
 ## 1. 安装本地包
 
 按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 使用 PowerShell 7 或 POSIX shell 执行 npm install、设置 tool/workspace/entry/node、验证版本的步骤即可（无需运行 Codex 命令）。v0.2.0 已发布至 npm 与 GitHub Release；请使用固定版本 `dsh-handoff-audit@0.2.0` 或下载对应 Release tgz。真实 CLI 已验证安装和 MCP 配置注册，登录后的模型工具调用仍待验证。

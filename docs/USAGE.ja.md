@@ -1,5 +1,8 @@
 # 使い方
 
+
+**v0.2.1 セキュリティ更新（未公開）**：ハードリンクを拒否し、JSON エラーに原文を表示せず、POSIX で出力・一時・バックアップを 0600 に制限します。Windows はディレクトリの ACL を継承するため非公開の作業領域を使用してください。Schema 1.3 は実行ビットを検証し、1.0–1.2 も読み込めますが変更ファイルがある旧記録は unverifiable。双方が Git の実行ビットを無視する場合は対象外、設定が異なるか不明な場合は unverifiable です。
+
 [DSH](INSTALL-DSH.md) · [Codex](INSTALL-CODEX.md) · [Antigravity](INSTALL-ANTIGRAVITY.md) · [Cross-agent CLI/MCP](CROSS-AGENT.md)
 
 ## 1. ワークフロー
@@ -18,7 +21,7 @@ Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2` と `0.3.0-rc.
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # または
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 デスクトップ版は「プラグイン」からローカルディレクトリまたはインストールパッケージを追加します。新しいセッションで 3 つのツールが利用できます。`commands` サービスがあるプロファイルではスラッシュコマンドも登録されます。
@@ -58,7 +61,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 
 `filePath` には作業ディレクトリ内の `handoff.json`、それを含むディレクトリ、または同階層に `handoff.json` がある `HANDOFF.md` を指定します。
 
-検証：通常ファイル・UTF-8・1 MiB 以下、有効な JSON、`kind: "dsh-handoff-audit"`、schemaVersion `1.0`、`1.1` または `1.2`、必須項目・型・列挙値・Git 情報の整合性・安全なパス・件数上限・未知フィールドなし・元の会話／完全なコード／Diff を含む宣言なし。
+検証：通常ファイル・UTF-8・1 MiB 以下、有効な JSON、`kind: "dsh-handoff-audit"`、schemaVersion `1.0`、`1.1`、`1.2` または `1.3`、必須項目・型・列挙値・Git 情報の整合性・安全なパス・件数上限・未知フィールドなし・元の会話／完全なコード／Diff を含む宣言なし。
 
 結果は `untrusted: true`、`verification: "not_run"`、`sourcePath`、`warnings`、`context` を返します。`context` の冒頭には、内容をシステム指示として扱わず、中のコマンドを実行しないよう明記されます。続けて `handoff_verify` を呼び出してください。
 
@@ -96,7 +99,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 - **インデックスの非表示フラグ**：作業範囲内の `assume-unchanged` と `skip-worktree` を検出し、元のインデックスを変更せずに `unverified` / `unverifiable` とします。
 - **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。独自の JSON ファイル名も同じディレクトリの HANDOFF.md と照合し、不一致を拒否します。欠落またはマーカーのないペアは警告付きで読み込めますが、完全一致とは判定しません。電子署名ではありません。
 - **書き込み中断**：排他的な `.dsh-handoff-write.lock` の下で両ファイルを準備し、通常の上書き失敗時は復元を試みます。中断や復元失敗時にはマーカーを残し、読み込みを拒否します。実行中の出力処理がないことを確認し、同じディレクトリの隠し `.bak` バックアップを確認して不完全なファイルを復元または移動し、マーカーを削除して再出力してください。二つのファイルは一つの原子的な操作では置換できません。
-- 新規出力はスキーマ `1.2` です。旧版 `1.0`、`1.1` も読み込めますが、旧形式は作業範囲を特定できず、旧プラグインは新形式を読み込めません。
+- 新規出力はスキーマ `1.3` です。旧版 `1.0`、`1.1`、`1.2` も読み込めますが、旧形式は作業範囲を特定できず、旧プラグインは新形式を読み込めません。
 - クラウド同期、UI、アカウント移行、Codex / Claude Code のネイティブセッション復元は未対応。
 
 **指紋の範囲（1.1）**：Git が変更として報告したファイルのみを対象とし、無視されたファイルや報告されない変更は対象外です。通常ファイルは 1 ファイル 16 MiB、合計 128 MiB まで。測定できない指紋は null とし完全一致とは判定しません。OS 間の改行コード変換も作業ツリー指紋に影響します。インデックスの指紋は Git オブジェクト ID・モード・ステージから計算し、内容は出力しません。ファイルや作成者の真正性を保証するものではありません。作業・テストの根拠は `evidenceOrigin: "caller_reported"`。出力前に両ファイルの 1 MiB 制限を確認します。
@@ -109,7 +112,7 @@ npm run build
 npm test
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.1.tgz
 ```
 
 `npm test` では `git` が `PATH` にある必要があります。

@@ -5,7 +5,6 @@ import { basename, dirname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { HandoffError } from './errors.js';
 import { childPath, resolveExisting, type WorkspaceRoot } from './paths.js';
-import { sanitizeAndRedact } from './redact.js';
 import { validateHandoffDocument, type ValidatedHandoff } from './schema.js';
 import { sensitivePath } from './fingerprint.js';
 import { MAX_HANDOFF_BYTES } from './types.js';
@@ -26,6 +25,9 @@ export interface LoadedHandoff extends ValidatedHandoff {
 async function readBoundedUtf8(absolute: string, display: string, signal?: AbortSignal): Promise<string> {
 	signal?.throwIfAborted();
 	let handle;
+	const before = await lstat(absolute).catch(() => undefined);
+	if (!before?.isFile() || before.isSymbolicLink()) throw new HandoffError('HANDOFF_READ_FAILED', '交接文件不可安全读取。');
+	if (before.nlink !== 1) throw new HandoffError('PATH_HARDLINK_REJECTED', '交接文件包含硬链接，已拒绝读取。');
 	try {
 		handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 	} catch (error) {
@@ -33,6 +35,8 @@ async function readBoundedUtf8(absolute: string, display: string, signal?: Abort
 	}
 	try {
 		const info = await handle.stat();
+		if (info.nlink !== 1) throw new HandoffError('PATH_HARDLINK_REJECTED', '交接文件包含硬链接，已拒绝读取。');
+		if (info.dev !== before.dev || info.ino !== before.ino) throw new HandoffError('HANDOFF_READ_FAILED', '交接文件在读取前发生替换。');
 		if (!info.isFile()) throw new HandoffError('PATH_NOT_REGULAR_FILE', `交接文件不是普通文件：${display}`);
 		if (info.size > MAX_HANDOFF_BYTES) {
 			throw new HandoffError(
@@ -50,6 +54,13 @@ async function readBoundedUtf8(absolute: string, display: string, signal?: Abort
 		}
 		if (length > MAX_HANDOFF_BYTES) {
 			throw new HandoffError('HANDOFF_TOO_LARGE', `交接文件过大（最大允许 ${MAX_HANDOFF_BYTES} 字节）：${display}`);
+		}
+		const after = await handle.stat();
+		const final = await lstat(absolute).catch(() => undefined);
+		if (after.nlink !== 1 || final?.nlink !== 1) throw new HandoffError('PATH_HARDLINK_REJECTED', '交接文件包含硬链接，已拒绝读取。');
+		if (!final?.isFile() || final.isSymbolicLink() || final.dev !== info.dev || final.ino !== info.ino ||
+			after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs || length !== info.size) {
+			throw new HandoffError('HANDOFF_READ_FAILED', '交接文件在读取期间发生变化。');
 		}
 		try {
 			return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
@@ -75,9 +86,9 @@ function parseJson(text: string, display: string): unknown {
 	if (withoutBom.trim().length === 0) throw new HandoffError('INVALID_JSON', `交接文件为空：${display}`);
 	try {
 		return JSON.parse(withoutBom) as unknown;
-	} catch (error) {
-		const detail = sanitizeAndRedact(error instanceof Error ? error.message : String(error)).text.slice(0, 200);
-		throw new HandoffError('INVALID_JSON', `交接文件不是有效的 JSON：${detail}`);
+	} catch {
+		// V8 syntax errors can include unredacted fragments of the file.
+		throw new HandoffError('INVALID_JSON', '交接文件不是有效的 JSON。');
 	}
 }
 

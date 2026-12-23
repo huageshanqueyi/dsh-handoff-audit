@@ -101,7 +101,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 
 		const json = JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8'));
 		assert.equal(json.kind, 'dsh-handoff-audit');
-		assert.equal(json.schemaVersion, '1.2');
+		assert.equal(json.schemaVersion, '1.3');
 		assert.equal(json.git.verification, 'unverified');
 		assert.equal(json.git.isRepository, false);
 		assert.equal(json.git.branch, null);
@@ -123,7 +123,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 		assert.ok(!markdown.includes('&&#'), 'Markdown 实体不应被二次转义');
 
 		const validated = validateHandoffDocument(JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8')));
-		assert.equal(validated.document.schemaVersion, '1.2');
+		assert.equal(validated.document.schemaVersion, '1.3');
 		assert.equal(validated.redactedDuringImport, false);
 	} finally {
 		cleanup(dir);

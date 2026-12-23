@@ -1,5 +1,8 @@
 # 使用文档
 
+
+**v0.2.1 安全更新（尚未发布）**：新增硬链接防护、无原文回显的 JSON 错误、POSIX 0600 文件/临时/备份权限，以及 Schema 1.3 可执行位核验。Windows 使用所在目录的 ACL，请选择私有工作区。兼容读取 1.0–1.2；旧版有改动的快照缺少可执行位，返回 unverifiable；两端 Git 均不追踪可执行位时不检查，策略不同或无法确认时返回 unverifiable。
+
 [DSH](INSTALL-DSH.md) · [Codex](INSTALL-CODEX.md) · [Antigravity](INSTALL-ANTIGRAVITY.md) · [Cross-agent CLI/MCP](CROSS-AGENT.md)
 
 ## 1. 工作流总览
@@ -20,7 +23,7 @@
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # 或从 GitHub Release / npm pack 生成的 tarball 安装
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify` 三个工具。如果当前 profile 挂载了 `commands` 服务，也会出现三个斜杠指令。
@@ -136,7 +139,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 校验内容：
 
 - 文件必须是普通文件、UTF-8 文本、不超过 1 MiB；
-- 必须是有效 JSON 对象，`kind` 为 `dsh-handoff-audit`，`schemaVersion` 为 `1.0`、`1.1` 或 `1.2`；
+- 必须是有效 JSON 对象，`kind` 为 `dsh-handoff-audit`，`schemaVersion` 为 `1.0`、`1.1`、`1.2` 或 `1.3`；
 - 必须包含全部必要字段，且字段类型、状态枚举、Git 状态一致性、路径安全性和条目数量符合限制；
 - 禁止 `verificationLegend` 之外的未知字段，禁止包含原始对话或完整代码/Diff 的声明，防止原型污染键进入处理逻辑。
 
@@ -176,18 +179,18 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 
 斜杠指令直接返回文本结果，不会创建模型消息。
 
-## 5. `handoff.json` 结构（schemaVersion 1.2）
+## 5. `handoff.json` 结构（schemaVersion 1.3）
 
 顶层字段：
 
 | 字段 | 说明 |
 | --- | --- |
 | `kind` | 固定为 `dsh-handoff-audit`。 |
-| `schemaVersion` | 新导出为 `1.2`；兼容导入 `1.0`、`1.1`。 |
+| `schemaVersion` | 新导出为 `1.3`；兼容导入 `1.0`、`1.1`、`1.2`。 |
 | `generatedAt` | ISO 8601 生成时间。 |
 | `sourceAgent` | 可选来源 Agent。 |
 | `git.workspacePath` | Schema 1.2 仓库相对工作区路径；根目录为 `.`，无法确认时为 null；旧格式没有此字段。 |
-| `evidenceOrigin` | Schema 1.1/1.2 固定为 `caller_reported`。 |
+| `evidenceOrigin` | Schema 1.1–1.3 固定为 `caller_reported`。 |
 | `project` | `name`、`isGitRepository`、`goal`（text + verification）、`techStack`。 |
 | `git` | `verification`、`isRepository`、`branch`、`commit`、`shortCommit`、`detached`、`dirty`、`files`、`reason`、`metadataRedacted`。 |
 | `completed` | 已完成任务 `{ summary, verification, evidence[] }`。 |
@@ -210,11 +213,11 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
   "unstaged": true,
   "untracked": false,
   "conflicted": false,
-  "fingerprints": { "index": null, "worktree": null }
+  "fingerprints": { "index": null, "worktree": null, "worktreeMode": null }
 }
 ```
 
-`originalPath` 仅重命名/复制时存在；`fingerprints` 为 SHA-256 十六进制字符串或 null（示例中省略实际指纹）。
+`originalPath` 仅重命名/复制时存在；`index` 与 `worktree` 为 SHA-256 十六进制字符串或 null。Schema 1.3 的 `worktreeMode` 为 executable、non-executable、not-tracked（Git 不追踪）、absent（文件缺失）或 null（不可确认）。
 
 ## 6. 状态语义与诚实标注
 
@@ -243,7 +246,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 - **隐藏索引标记**：在当前工作区检测 `assume-unchanged` 与 `skip-worktree`；发现标记即返回 `unverified` / `unverifiable`，不修改原索引。
 - **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。所有 JSON 文件名（包括自定义名称）都核验同目录 HANDOFF.md。缺失或无标记的文件仍可读取，但明确提示并不得判为完全一致。该标记不是数字签名。
 - **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
-- 新导出使用 schema `1.2`；兼容读取 `1.0` 和 `1.1`，但无法确认旧快照的工作区身份。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
+- 新导出使用 schema `1.3`；兼容读取 `1.0`、`1.1`、`1.2`，但无法确认旧快照的工作区身份。旧版本插件无法读取新版文件。不支持恢复 Codex / Claude Code 原生会话。
 - 没有云同步、复杂 UI 或自动后台导出。
 
 **指纹边界（1.1）**：只检查 Git 报告的改动文件；忽略文件及 Git 未报告的改动不在范围内。普通文件每个最多 16 MiB、总计最多 128 MiB，超限或不安全的指纹记为 null，不得判定完整一致。不同系统的换行符可能导致工作区指纹不同。暂存区指纹对 Git 对象 ID、模式和暂存阶段进行 SHA-256 摘要，而非导出暂存文件内容。审计结果不证明文档来源或真实性。任务／测试证据的来源字段为 `evidenceOrigin: "caller_reported"`。导出前校验两个文件均不超过 1 MiB，失败时不覆盖旧文件。
@@ -260,7 +263,7 @@ npm run test:dsh -- /path/to/dsh-install
 
 # 真实隔离 profile 安装/调用/卸载测试
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.0.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.1.tgz
 ```
 
 运行 `npm test` 时应确保 `git` 在 `PATH` 中，因为测试会在工作区内创建临时 Git 仓库。

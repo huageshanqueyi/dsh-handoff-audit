@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.2.1 (unreleased)" src="https://img.shields.io/badge/version-0.2.1--unreleased-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -27,6 +27,8 @@
 [DSH インストール](docs/INSTALL-DSH.md) · [Codex インストール](docs/INSTALL-CODEX.md) · [Antigravity インストール](docs/INSTALL-ANTIGRAVITY.md) · [双方向引き継ぎ例](docs/CROSS-AGENT.md)
 
 CLI: `handoff-audit export --workspace <絶対パス>`（標準入力の UTF-8 JSON）、`handoff-audit import --workspace <絶対パス> --file handoff/handoff.json`、`handoff-audit verify --workspace <絶対パス> --file handoff/handoff.json`。MCP: `handoff-audit mcp --workspace <絶対パス>`。ツールの引数で作業領域を変更できません。
+
+**v0.2.1 セキュリティ更新（未公開）**：ハードリンクを拒否し、JSON エラーに原文を表示せず、POSIX で出力・一時・バックアップを 0600 に制限します。Windows はディレクトリの ACL を継承するため非公開の作業領域を使用してください。Schema 1.3 は実行ビットを検証し、1.0–1.2 も読み込めますが変更ファイルがある旧記録は unverifiable。双方が Git の実行ビットを無視する場合は対象外、設定が異なるか不明な場合は unverifiable です。
 
 ## クイックスタート
 
@@ -46,14 +48,14 @@ v0.2.0 は [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0) と [G
 dsh plugin --profile web add dsh-handoff-audit@0.2.0
 ```
 
-独立 CLI は `npm install -g dsh-handoff-audit@0.2.0` でインストールできます。Release の tgz をダウンロードするか、以下のように main ブランチからローカルパッケージを生成することも可能です。
+独立 CLI は `npm install -g dsh-handoff-audit@0.2.0` でインストールできます。Release の tgz をダウンロードするか、以下のように セキュリティ更新ブランチからローカルパッケージを生成することも可能です。
 
 ```sh
-git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch fix/security-hardening-021 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 `web` は実際に利用する DSH プロファイル名に置き換えてください。デスクトップ版では「プラグイン」画面から生成したローカルパッケージを追加できます。インストール後、新しい DSH セッションで 3 つのツールを利用できます。
@@ -100,7 +102,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 | `stale` | 明確な不一致、またはファイルの欠落が見つかった |
 | `unverifiable` | 比較可能な Git 情報や安全な指紋が不足し、完全な検証ができない |
 
-作業・テストの根拠には、`verified`（呼び出し元が根拠を添付）、`stated`（呼び出し元の申告）、`unverified`（未確認）という別の状態があります。プラグイン自身がテストを実行したり、作業の申告を独立して検証したりするわけではありません。Schema 1.1/1.2 では `evidenceOrigin: "caller_reported"` で根拠の出所を明示します。
+作業・テストの根拠には、`verified`（呼び出し元が根拠を添付）、`stated`（呼び出し元の申告）、`unverified`（未確認）という別の状態があります。プラグイン自身がテストを実行したり、作業の申告を独立して検証したりするわけではありません。Schema 1.1–1.3 では `evidenceOrigin: "caller_reported"` で根拠の出所を明示します。
 
 ## 安全性と制限
 
@@ -114,7 +116,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 - **インデックスの非表示フラグ**：作業範囲内の `assume-unchanged` と `skip-worktree` を検出し、元のインデックスを変更せずに `unverified` / `unverifiable` とします。
 - **ペアの整合性**：新しい Markdown は JSON と対応する SHA-256 マーカーを含み、読み込み・検証時に両方の内容を照合します。独自の JSON ファイル名も同じディレクトリの HANDOFF.md と照合し、不一致を拒否します。欠落またはマーカーのないペアは警告付きで読み込めますが、完全一致とは判定しません。電子署名ではありません。
 - **書き込み中断**：排他的な `.dsh-handoff-write.lock` の下で両ファイルを準備し、通常の上書き失敗時は復元を試みます。中断や復元失敗時にはマーカーを残し、読み込みを拒否します。実行中の出力処理がないことを確認し、同じディレクトリの隠し `.bak` バックアップを確認して不完全なファイルを復元または移動し、マーカーを削除して再出力してください。二つのファイルは一つの原子的な操作では置換できません。
-- **形式の互換性**：Schema 1.2 を出力し、1.0/1.1 の読み込みにも対応します。旧形式は作業範囲を特定できず、1.0 の変更ファイルには内容の指紋もありません。旧プラグインは新形式を読み込めません。各引き継ぎファイルは最大 1 MiB です。
+- **形式の互換性**：Schema 1.3 を出力し、1.0/1.1/1.2 の読み込みにも対応します。旧形式は作業範囲を特定できず、1.0 の変更ファイルには内容の指紋もありません。旧プラグインは新形式を読み込めません。各引き継ぎファイルは最大 1 MiB です。
 
 `current` はプロジェクトの正しさ、テストの成功、作成元の認証を保証するものではありません。クラウド同期、他のエージェントのネイティブセッション復元、自動バックグラウンド出力には対応していません。
 
@@ -124,7 +126,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 CI では Linux / Windows / macOS（ARM64・Intel）、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実際の Codex CLI 0.180.0 で Linux と両 macOS アーキテクチャの App Server セッション内の直接 MCP 呼び出しに成功しました。Antigravity 1.6.2 はインストールと MCP 設定登録まで確認済みです。ログイン後のモデル主導の呼び出し、Codex のモデル主導の呼び出し、3 プラットフォームの実モデルセッション間の完全な双方向引き継ぎは未検証です。SDK プロトコルテストとは区別しています。[テスト範囲](docs/CROSS-AGENT.md)と[使用ガイド](docs/USAGE.ja.md)を参照してください。
