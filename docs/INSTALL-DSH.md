@@ -1,22 +1,37 @@
 # DeepSeek Harness 安装指南 / DSH installation
 
-DSH retains the three native tools and optional slash commands. Node.js 22.19+ (22.x) or 24+ and DSH 0.3.0-rc.2/rc.4 are the compatibility targets. No MCP or separate Skill is required for DSH.
+DSH retains the three native tools and optional slash commands. Node.js 22.19+ (22.x) or 24+ and DSH 0.3.0-rc.2/rc.3/rc.4/rc.5 have passed native host tests. No MCP or separate Skill is required for these DSH native integrations. Older 0.2.x hosts are not certified (the 0.2.2-rc.5 acceptance harness found a missing host module); use the tested DSH releases or the independent CLI instead.
 
-v0.2.1 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1) 和 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1)。指定版本安装（首次发布后 DSH 的无版本号安装可能选择发布较早的旧版）：
+## 选择版本 / Choose a version
+
+从 [npm](https://www.npmjs.com/package/dsh-handoff-audit) 与 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases) 查看版本、兼容范围及发布说明。优先使用经验证的最新稳定版，至少使用 0.2.1（含重要安全修复），三个 Agent 推荐选择同一版本。
 
 ```sh
-dsh plugin --profile web add dsh-handoff-audit@0.2.1
+npm view dsh-handoff-audit dist-tags.latest
+npm view dsh-handoff-audit versions --json
+# 将 X.Y.Z / Replace X.Y.Z with the confirmed exact version
+dsh plugin --profile web add dsh-handoff-audit@X.Y.Z
 ```
 
-也可直接下载 [Release tgz](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/download/v0.2.1/dsh-handoff-audit-0.2.1.tgz) 后在下载目录执行 `dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz`，无需克隆源码。或者从固定发布标签构建（Windows PowerShell、Linux/macOS 终端通用）：
+也可以省略版本：`dsh plugin --profile web add dsh-handoff-audit`。DSH 的无版本解析可能因新包发布不足 24 小时或宿主策略而选择旧版，与 npm 的 `latest` 不等同；安装后核对版本。 / DSH's unversioned resolution is subject to the host's publication-age policy (a release less than 24 hours old may not be selected), and differs from npm latest. Verify the installed version.
+
+直接从 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases) 下载所选版本的 tgz，无需克隆源码。下面及后续命令中的 `X.Y.Z` 都需换成真实版本号（下载文件可能具有不同文件名，按实际名称安装）：
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
+```
+
+或从所选发布标签构建（Windows PowerShell、Linux/macOS 终端通用），用 `npm pack` 实际打印的包名替换示例路径：
+
+```sh
+git clone --branch vX.Y.Z --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+Pick a verified release rather than assuming every future DSH host is compatible. Match all agents' package versions; Schema 1.3 reads 1.0–1.2, not necessarily the other way around. Legacy records may be unverifiable. See [test scope](CROSS-AGENT.md).
 
 将 `web` 替换为自己的 profile。已安装旧版的用户先确认当前 profile，备份必要的设置，再安装本地新版包；不需要改变工具名、指令或交接目录。DSH 桌面版也可在插件页添加生成的 tgz。重新开启会话，确认三个工具已注册。不要同时启用同名插件的多个版本。
 
@@ -30,4 +45,4 @@ Use the same commands for a local package upgrade, replacing `web` with your act
 
 若文件已存在，只有用户批准更新交接对后才传入 `"overwrite":true`。不支持斜杠指令时调用同名下划线工具即可。导入后必须核验；遇到 stale/unverifiable/error 先核对工作区与文件对，不要盲目继续。详见 [使用文档](USAGE.zh.md) 和 [跨平台示例](CROSS-AGENT.md)。
 
-Uninstall from the chosen profile: `dsh plugin --profile web remove dsh-handoff-audit`. This does not delete handoff documents. DSH host tests use real rc.2/rc.4 registries; existing compatibility is retained, not an assertion about every DSH release.
+Uninstall from the chosen profile: `dsh plugin --profile web remove dsh-handoff-audit`. This does not delete handoff documents. DSH host tests use real rc.2/rc.3/rc.4/rc.5 registries; existing compatibility is retained, not an assertion about every DSH release.

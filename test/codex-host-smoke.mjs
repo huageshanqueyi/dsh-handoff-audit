@@ -11,7 +11,9 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 
-const [codexArg, entryArg] = process.argv.slice(2);
+const [codexArg, entryArg, mode] = process.argv.slice(2);
+assert.ok(mode === undefined || mode === '--discovery-only', 'Unknown host test mode');
+const discoveryOnly = mode === '--discovery-only';
 assert.ok(codexArg && entryArg, 'Supply the actual Codex executable and installed handoff-audit CLI entry.');
 const codex = resolve(codexArg), entry = resolve(entryArg);
 assert.ok(existsSync(codex) && existsSync(entry));
@@ -85,33 +87,37 @@ try {
 	assert.ok(found, 'Expected real MCP server inventory');
 	assert.deepEqual(Object.keys(found.tools).sort(),['handoff_export','handoff_import','handoff_verify']);
 	console.log('Actual Codex MCP discovery: PASS');
-	const created=await request('thread/start',{cwd:workspace,ephemeral:true});
-	const threadId=created.thread.id;
-	assert.equal(typeof threadId,'string');
-	console.log('Actual ephemeral Codex thread: PASS');
-	async function call(name,args,error=false) {
-		const r=await request('mcpServer/tool/call',{threadId,server,tool:'handoff_'+name,arguments:args});
-		assert.equal(Boolean(r.isError),error,JSON.stringify(r));
-		const text=r.content.find(c=>c.type==='text')?.text;
-		const data=r.structuredContent??JSON.parse(text);
-		assert.equal(typeof data,'object');
-		return data;
+	if (discoveryOnly) {
+		console.log('Actual Codex configuration and MCP inventory only: PASS. No direct tool calls or model turn were attempted.');
+	} else {
+		const created=await request('thread/start',{cwd:workspace,ephemeral:true});
+		const threadId=created.thread.id;
+		assert.equal(typeof threadId,'string');
+		console.log('Actual ephemeral Codex thread: PASS');
+		async function call(name,args,error=false) {
+			const r=await request('mcpServer/tool/call',{threadId,server,tool:'handoff_'+name,arguments:args});
+			assert.equal(Boolean(r.isError),error,JSON.stringify(r));
+			const text=r.content.find(c=>c.type==='text')?.text;
+			const data=r.structuredContent??JSON.parse(text);
+			assert.equal(typeof data,'object');
+			return data;
+		}
+		const pair={filePath:'handoff/handoff.json'};
+		const output=await call('export',{sourceAgent:'Codex',projectGoal:'Actual Codex direct tool call test',outputDir:'handoff'});
+		assert.equal(output.schemaVersion,'1.3');
+		assert.equal(output.gitVerification,'verified');
+		assert.equal(JSON.parse(readFileSync(join(workspace,pair.filePath),'utf8')).sourceAgent,'Codex');
+		assert.equal((await call('import',pair)).untrusted,true);
+		assert.equal((await call('verify',pair)).verdict,'current');
+		writeFileSync(join(workspace,'源文件.txt'),'third\n');
+		assert.equal((await call('verify',pair)).verdict,'stale');
+		assert.equal((await call('import',{filePath:'../outside.json'},true)).ok,false);
+		const jsonPath=join(workspace,pair.filePath), old=readFileSync(jsonPath,'utf8');
+		const tampered=JSON.parse(old);tampered.project.goal.text='changed';
+		writeFileSync(jsonPath,JSON.stringify(tampered));
+		assert.equal((await call('verify',pair,true)).ok,false);
+		console.log('Actual Codex thread export/import/current/stale/traversal/tampered pair: PASS. No model turn or account used.');
 	}
-	const pair={filePath:'handoff/handoff.json'};
-	const output=await call('export',{sourceAgent:'Codex',projectGoal:'Actual Codex direct tool call test',outputDir:'handoff'});
-	assert.equal(output.schemaVersion,'1.3');
-	assert.equal(output.gitVerification,'verified');
-	assert.equal(JSON.parse(readFileSync(join(workspace,pair.filePath),'utf8')).sourceAgent,'Codex');
-	assert.equal((await call('import',pair)).untrusted,true);
-	assert.equal((await call('verify',pair)).verdict,'current');
-	writeFileSync(join(workspace,'源文件.txt'),'third\n');
-	assert.equal((await call('verify',pair)).verdict,'stale');
-	assert.equal((await call('import',{filePath:'../outside.json'},true)).ok,false);
-	const jsonPath=join(workspace,pair.filePath), old=readFileSync(jsonPath,'utf8');
-	const tampered=JSON.parse(old);tampered.project.goal.text='changed';
-	writeFileSync(jsonPath,JSON.stringify(tampered));
-	assert.equal((await call('verify',pair,true)).ok,false);
-	console.log('Actual Codex thread export/import/current/stale/traversal/tampered pair: PASS. No model turn or account used.');
 } catch(e) {
 	failure=e;
 	console.error('Codex host smoke failed:',e.message);

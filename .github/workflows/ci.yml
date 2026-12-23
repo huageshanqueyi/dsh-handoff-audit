@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.3.0-rc.2', '0.3.0-rc.4']
+        dsh: ['0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,10 +87,10 @@ jobs:
       - name: Real Host tools, slash commands and unload/reload
         run: npm run test:dsh -- ".dsh-test-${{ matrix.dsh }}"
       - name: Install pnpm for profile management
-        if: matrix.dsh == '0.3.0-rc.4'
+        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5'
         run: npm install -g pnpm@12
       - name: Real isolated profile install, tool calls and uninstall
-        if: matrix.dsh == '0.3.0-rc.4'
+        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5'
         shell: bash
         run: |
           set -euo pipefail
@@ -98,3 +98,31 @@ jobs:
           npm pack --pack-destination .dsh-pack
           tgz="$(ls .dsh-pack/*.tgz | head -n 1)"
           node test/dsh-profile-smoke.mjs ".dsh-test-${{ matrix.dsh }}" "$tgz"
+
+  codex-compatibility:
+    name: Real Codex ${{ matrix.codex }} MCP discovery (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        codex: ['0.150.0', '0.165.0', '0.176.1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Install packed plugin and actual Codex host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packs
+          npm pack --pack-destination ./packs
+          tgz="$(ls packs/*.tgz | head -n 1)"
+          npm install --prefix "$RUNNER_TEMP/codex-host" @openai/codex@${{ matrix.codex }} --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/handoff-host" --ignore-scripts --no-audit --no-fund "$PWD/$tgz"
+          node test/codex-host-smoke.mjs "$RUNNER_TEMP/codex-host/node_modules/.bin/codex" "$RUNNER_TEMP/handoff-host/node_modules/dsh-handoff-audit/lib/cli.js" --discovery-only

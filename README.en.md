@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-blue"></a>
+  <a href="https://www.npmjs.com/package/dsh-handoff-audit"><img alt="Latest npm version" src="https://img.shields.io/npm/v/dsh-handoff-audit"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -35,30 +35,35 @@ Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 arg
 | Component | Requirement |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | Declared range: `^0.3.0-rc.2`; tested with `0.3.0-rc.2` and `0.3.0-rc.4` |
+| DeepSeek Harness | Declared range: `^0.3.0-rc.2`; tested with `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5` |
 | Git | Required for workspace verification; non-Git workspaces can still export a handoff |
 
 ### 2. Installation
 
-v0.2.1 is available on [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1) and [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1). With DSH installed, pin the version explicitly; an unversioned install may resolve an older package immediately after publication:
+Prefer the [latest stable npm version](https://www.npmjs.com/package/dsh-handoff-audit) or the [latest GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/latest). Check the available versions and the compatibility notes for your intended release first:
 
 ```sh
-dsh plugin --profile web add dsh-handoff-audit@0.2.1
+npm view dsh-handoff-audit dist-tags.latest
+npm view dsh-handoff-audit versions --json
 ```
 
-For the standalone CLI, use `npm install -g dsh-handoff-audit@0.2.1`. Alternatively, download the Release tarball, or clone the release tag, build, pack and install the local package:
+For DSH, pin a tested version suitable for your host (replace `X.Y.Z` with the actual version confirmed above; use at least 0.2.1 for security fixes):
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
-cd dsh-handoff-audit
-npm ci
-npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add dsh-handoff-audit@X.Y.Z
 ```
 
-**No source checkout required:** download the [v0.2.1 package](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/download/v0.2.1/dsh-handoff-audit-0.2.1.tgz) and run `dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz` in its download directory. Use `desktop` if that is your actual profile.
+The unversioned `dsh plugin --profile web add dsh-handoff-audit` is also supported. DSH's default resolution depends on publication age and host policy (a package less than 24 hours old may not be selected); it is not equivalent to npm's `latest`. Confirm the installed version.
 
-Replace `web` with your actual DSH profile. Desktop users can also add the generated local package from the Plugins page. Start a new DSH session after installation to access the three tools.
+For the standalone CLI, use `npm install -g --ignore-scripts dsh-handoff-audit@latest`, or replace `latest` with an exact tested version. **No source checkout required:** select the corresponding `.tgz` in [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases), download it and install it (replace `X.Y.Z` with the actual downloaded file's version):
+
+```sh
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
+```
+
+See the platform guides for source builds, upgrades, Codex and Antigravity installation. Replace `web` with your actual profile (e.g. `desktop`), or add the local package from the Desktop Plugins page. Open a fresh session after installing.
+
+**Cross-version handoff:** use the same verified package version on all three agents (package and host versions are separate). Current Schema 1.3 reads 1.0–1.2, but old packages may not read newer records and older schemas may lack evidence for full verification. Neither npm latest, a declared compatibility range, nor protocol connectivity certifies all host versions. Review the [compatibility and test scope](docs/CROSS-AGENT.md) before upgrading and test export → import → verify in a non-sensitive project first.
 
 ### 3. Export, import and verify
 
@@ -135,7 +140,8 @@ A shared TypeScript core powers native DSH tools, a standalone CLI, and local MC
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
+# Replace X.Y.Z with the version printed by npm pack
+npm run check:pack -- ./dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 **v0.2.1 was released on 2026-12-23.** All seven [post-merge CI jobs](https://github.com/huageshanqueyi/dsh-handoff-audit/actions/runs/51323895237) and all 70 independent Linux tests passed, including installed-tarball CLI/SDK security checks. CI covers Linux, Windows, ARM64/Intel macOS, Node 22.19/24, real DSH rc.2/rc.4 (including an isolated profile), and direct MCP calls via a real Codex App Server. Maintainer-provided Windows Antigravity 2.42.0 evidence records 12 native model MCP calls on approved commit `0bb952a` (identical release tree), covering sensitive/query parameter handling, legacy pairing and basic handoff. See [test scope](docs/CROSS-AGENT.md) for earlier commits.

@@ -218,6 +218,49 @@ test('MCP tolerates blank lines and still serves valid JSON-RPC', { timeout: 150
 	assert.equal((await boundedExit(proc)).code,0);
 });
 
+// Exercise actual stdio requests negotiated at multiple MCP revisions. Older
+// clients can consume text content without relying on structuredContent.
+test('MCP protocol revisions preserve tools, text fallback and security', { timeout: 90000 }, async t => {
+	for (const protocolVersion of ['2024-11-05','2025-03-26','2025-06-18','2025-11-25']) {
+		const dir=fixture(t), proc=rawMcp(dir);
+		t.after(()=>{if(proc.child.exitCode===null)proc.child.kill();});
+		let id=0;
+		async function request(method,params) {
+			const requestId=++id;
+			proc.child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:requestId,method,...(params===undefined?{}:{params})})+'\n');
+			const deadline=Date.now()+15000;
+			for (;;) {
+				const response=proc.stdout().split('\n').slice(0,-1).filter(Boolean).map(JSON.parse).find(msg=>msg.id===requestId);
+				if (response) {assert.equal(response.error,undefined,JSON.stringify(response.error));return response.result;}
+				assert.ok(proc.child.exitCode===null && Date.now()<deadline,`${protocolVersion}: ${method} response missing`);
+				await new Promise(resolve=>setTimeout(resolve,20));
+			}
+		}
+		const init=await request('initialize',{protocolVersion,capabilities:{},clientInfo:{name:'version-smoke',version:'1'}});
+		assert.equal(init.protocolVersion,protocolVersion);
+		proc.child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+		const inventory=await request('tools/list');
+		assert.deepEqual(inventory.tools.map(tool=>tool.name).sort(),['handoff_export','handoff_import','handoff_verify']);
+		async function call(op,args,error=false) {
+			const result=await request('tools/call',{name:'handoff_'+op,arguments:args});
+			assert.equal(Boolean(result.isError),error);
+			const data=JSON.parse(result.content.find(block=>block.type==='text').text);
+			if(result.structuredContent) assert.deepEqual(result.structuredContent,data);
+			return data;
+		}
+		const secret='SyntheticCompatibilityPassword';
+		assert.equal((await call('export',baseExportArgs({projectGoal:`https://audit:${secret}@example.invalid/`}))).redactionApplied,true);
+		const imported=await call('import',path);
+		assert.equal(imported.untrusted,true);assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.equal((await call('verify',path)).verdict,'current');
+		writeFileSync(join(dir,'source.txt'),'changed');
+		assert.equal((await call('verify',path)).verdict,'stale');
+		assert.equal((await call('import',{filePath:'../outside.json'},true)).ok,false);
+		assert.equal(proc.stderr(),'');proc.child.stdin.end();
+		assert.equal((await boundedExit(proc)).code,0);
+	}
+});
+
 test('MCP fatal malformed, invalid UTF-8, poison and oversized wire frames exit without client EOF', {timeout: 30000}, async t => {
 	const dir=fixture(t);
 	for(const frame of [Buffer.from('{bad json}\n'),Buffer.from([0xff,0x0a]),Buffer.from('{"__proto__":{"polluted":true}}\n'),Buffer.alloc(2*1024*1024+1, 65)]) {

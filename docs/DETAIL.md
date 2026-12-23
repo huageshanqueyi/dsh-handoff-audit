@@ -53,8 +53,10 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 Install the directory or tarball into a DSH profile, for example:
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+Replace `X.Y.Z` in the example with the downloaded or built package version (at least 0.2.1 for security fixes). See [version selection and installation](INSTALL-DSH.md).
 
 On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.
 
@@ -62,6 +64,6 @@ See `docs/USAGE.md` for parameter tables, command syntax, JSON structure and wor
 
 ## Compatibility and testing
 
-- Verified in isolated real DSH profiles on `0.3.0-rc.2` (local current) and `0.3.0-rc.4`: install, load, call all three tools, uninstall.
+- Real native host tests passed on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; isolated profile packaging was verified on rc.4 and rc.5. See [test scope](CROSS-AGENT.md).
 - `npm test` covers unit, temporary Git repository, round-trip, malicious handoff, symlink/traversal and credential-redaction cases.
 - Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2`.

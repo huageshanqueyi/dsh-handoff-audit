@@ -53,8 +53,10 @@ DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-
 在 DSH 中把插件目录或 `.tgz` 安装到目标 profile，例如：
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+请将示例中的 `X.Y.Z` 替换为下载或构建的实际包版本（为获得安全修复，至少使用 0.2.1）。参见[版本选择与安装指南](INSTALL-DSH.md)。
 
 桌面版可在「插件」页选择本地目录或安装包。安装后开新会话即可使用三个工具；斜杠指令取决于当前 profile 是否挂载 `commands` 服务。
 
@@ -62,6 +64,6 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 
 ## 兼容性与测试
 
-- 已在隔离 profile 中用真实 DSH `0.3.0-rc.2`（本机当前版本）与 `0.3.0-rc.4` 加载并调用三个工具、验证卸载。
+- 真实 DSH `0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` 原生宿主测试通过；rc.4 与 rc.5 已验证隔离 profile 安装与卸载。详见[验收范围](CROSS-AGENT.md)。
 - `npm test` 覆盖单元、Git 临时仓库、导入导出往返、恶意交接文件、符号链接/目录穿越与凭据脱敏。
 - 要求 Node.js `^22.19.0 || >=24.0.0`；`engines.dsh` 为 `^0.3.0-rc.2`。
