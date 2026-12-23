@@ -626,6 +626,10 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 		assertKeys(legend, 'verificationLegend', ['verified', 'stated', 'unverified'], ['verified', 'stated', 'unverified'], code);
 		for (const key of ['verified', 'stated', 'unverified'] as const) {
 			if (typeof legend[key] !== 'string') invalid(`verificationLegend.${key} 必须是字符串。`, code);
+			// The imported legend is replaced by a fixed trusted dictionary, but
+			// credentials in the original artifact still make it unsafe to share
+			// or claim complete verification.
+			if (sanitizeAndRedact(legend[key]).redacted) track.redacted = true;
 		}
 	}
 

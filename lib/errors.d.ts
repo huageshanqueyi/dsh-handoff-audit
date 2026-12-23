@@ -4,8 +4,6 @@ export declare class HandoffError extends Error {
     readonly details?: Record<string, unknown>;
     constructor(code: string, message: string, details?: Record<string, unknown>);
 }
-/** Shared public error contract. Never expose arbitrary exceptions, causes,
- * parser excerpts, details, or stacks from a host/runtime/filesystem error. */
 export declare function publicError(error: unknown): {
     ok: false;
     code: string;

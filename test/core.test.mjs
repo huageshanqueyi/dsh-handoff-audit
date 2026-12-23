@@ -491,5 +491,29 @@ test('shared core and DSH definitions hide unknown field names, parser excerpts 
 			assert.equal(result.kind,'error');assert.match(result.text,/OPERATION_FAILED/);assertSafe(result.text);
 		}
 		assertSafe(publicError(new SyntaxError(arbitrary)));
+		const foreign=publicError(new HandoffError('FOREIGN_UNKNOWN_PRIVATE_VALUE',arbitrary));
+		assert.equal(foreign.code,'OPERATION_FAILED');assertSafe(foreign);
+		const {safeToolError}=await import('../lib/errors.js');
+		assert.match(safeToolError(new HandoffError('INVALID_ARGUMENT','password: '+token)).message,/\(INVALID_ARGUMENT\)$/);
+
 	} finally {cleanup(dir);}
+});
+
+test('newly recognized URI credentials in an ignored legacy legend also prevent a current verdict', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const dir=makeTempDir('legacy-legend-secret');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		await exportHandoff(dir,baseExportArgs());
+		const json=join(dir,'handoff','handoff.json'),md=join(dir,'handoff','HANDOFF.md');
+		const doc=JSON.parse(readFileSync(json,'utf8')),secret="OnlyLegend'Canary";
+		doc.verificationLegend.stated='postgresql://audit:'+secret+'@localhost/db';
+		writeFileSync(json,JSON.stringify(doc));writeFileSync(md,renderPairedMarkdown(doc));
+		const imported=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.ok(imported.warnings.some(x=>x.includes('脱敏')));
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+	}finally{cleanup(dir);}
 });
