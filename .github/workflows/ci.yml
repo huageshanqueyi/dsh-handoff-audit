@@ -24,6 +24,8 @@ jobs:
             node: '24.x'
           - os: windows-latest
             node: '24.x'
+          - os: macos-latest
+            node: '24.x'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +51,17 @@ jobs:
           tgz="$(ls packs/*.tgz | head -n 1)"
           node scripts/check-pack.mjs "$tgz"
           npm run test:packed -- "$tgz"
+      - name: Real Codex App Server thread on macOS
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          npm install --prefix "$RUNNER_TEMP/codex-host" @openai/codex@0.180.0 --no-audit --no-fund
+          tgz="$(ls packs/*.tgz | head -n 1)"
+          npm install --prefix "$RUNNER_TEMP/handoff-host" --ignore-scripts --no-audit --no-fund "$PWD/$tgz"
+          node test/codex-host-smoke.mjs "$RUNNER_TEMP/codex-host/node_modules/.bin/codex" "$RUNNER_TEMP/handoff-host/node_modules/dsh-handoff-audit/lib/cli.js"
 
   dsh-integration:
     name: Real DSH ${{ matrix.dsh }} on Node 24
