@@ -5,7 +5,7 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
-## [0.2.1] - Unreleased
+## [0.2.1] - 2026-12-23
 
 ### Security
 - Reject hardlinked JSON and Markdown and existing linked export targets; check file identity and modification state before/after bounded reads. Never echo JSON syntax-error snippets.
@@ -25,8 +25,8 @@ this project uses [Semantic Versioning](https://semver.org/).
 - Declare MCP output schemas for the three tools, including their structured error results, without changing the existing response contract.
 
 ### Documentation
-- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The user-supplied retest of commit 386da3c5dfebad611210a9f8b61bbf37b03a980b subsequently passed 23 native MCP calls (current → stale → current, security boundaries and seven synthetic DSNs), with system config retained. Independent CLI/SDK filter checks were not native host calls. The user-supplied acceptance of commit b9d49e63832ddcea96829cdb8ff523e38cf14e6a recorded 43 native MCP calls passing the URI userinfo, safe errors, legacy pair and basic round-trip checks. The user-supplied acceptance of commit 6fdd8ddb23a021e074be4c8c27e0382e9c4ac877 recorded 17 native MCP calls passing encoded-query redaction, historical pairs and current/stale/current; it also identified a missing client-secret alias. The unified key vocabulary requires a targeted fresh native-host run on the new commit.
-- Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. The v0.2.1 fixes require their own verification.
+- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The user-supplied retest of commit 386da3c5dfebad611210a9f8b61bbf37b03a980b subsequently passed 23 native MCP calls (current → stale → current, security boundaries and seven synthetic DSNs), with system config retained. Independent CLI/SDK filter checks were not native host calls. The user-supplied acceptance of commit b9d49e63832ddcea96829cdb8ff523e38cf14e6a recorded 43 native MCP calls passing the URI userinfo, safe errors, legacy pair and basic round-trip checks. The user-supplied acceptance of commit 6fdd8ddb23a021e074be4c8c27e0382e9c4ac877 recorded 17 native MCP calls passing encoded-query redaction, historical pairs and current/stale/current; it also identified a missing client-secret alias. The final approved commit `0bb952a` subsequently passed the maintainer-provided 12-call Windows Antigravity native MCP retest (sensitive aliases, normal parameters, historical pairing and basic round trip).
+- Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. v0.2.1 independently passed 70/70 Linux tests, the installed tarball and 7/7 post-merge CI jobs. Authenticated Codex model-selected calls and full three-host native-model interoperability remain unverified.
 
 ## [0.2.0] - 2026-12-23
 

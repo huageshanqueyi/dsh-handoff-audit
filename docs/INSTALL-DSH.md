@@ -2,16 +2,16 @@
 
 DSH retains the three native tools and optional slash commands. Node.js 22.19+ (22.x) or 24+ and DSH 0.3.0-rc.2/rc.4 are the compatibility targets. No MCP or separate Skill is required for DSH.
 
-v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0) 和 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0)。指定版本安装（首次发布后 DSH 的无版本号安装可能选择发布较早的旧版）：
+v0.2.1 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1) 和 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1)。指定版本安装（首次发布后 DSH 的无版本号安装可能选择发布较早的旧版）：
 
 ```sh
-dsh plugin --profile web add dsh-handoff-audit@0.2.0
+dsh plugin --profile web add dsh-handoff-audit@0.2.1
 ```
 
-也可下载 Release 安装包，或从尚未发布的安全更新分支构建真实包（Windows PowerShell、Linux/macOS 终端通用）：
+也可直接下载 [Release tgz](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/download/v0.2.1/dsh-handoff-audit-0.2.1.tgz) 后在下载目录执行 `dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz`，无需克隆源码。或者从固定发布标签构建（Windows PowerShell、Linux/macOS 终端通用）：
 
 ```sh
-git clone --branch fix/security-hardening-021 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch v0.2.1 --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack

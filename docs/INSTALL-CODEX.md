@@ -2,16 +2,16 @@
 
 本项目使用 Codex 官方支持的本地 stdio MCP 与 Agent Skill；不是已上架的 Codex 插件。Codex CLI、桌面客户端或扩展的本地配置依宿主版本而异。要求本机 Node.js 22.19+ (22.x) 或 24+、Git、可访问项目的 Codex；不需要在本服务中配置 API Key。
 
-v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、npm pack，再将安装命令中的 npm 包名替换为生成的 v0.2.1 本地 tgz。三个宿主均需升级后才能读取 Schema 1.3。
+v0.2.1 已正式发布；从 npm 安装固定版本，或下载 Release tgz 离线使用（安装依赖时可能仍需要 registry / 已有缓存）。三个宿主均需升级后才能读取 Schema 1.3。
 
 ## 1. 安装固定版本到独立工具目录（Windows 优先）
 
-**v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0)**。以下使用明确版本；也可以从 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0) 下载真实 tgz，或从 main 构建并将安装命令中的包名替换为本地 tgz 路径。PowerShell 7：
+**v0.2.1 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1)**。以下使用明确版本；也可以从 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1) 下载真实 tgz，或从 v0.2.1 标签构建并将安装命令中的包名替换为本地 tgz 路径。PowerShell 7（将 $workspace 替换为实际项目路径）：
 
 ```powershell
-$tool = "C:\\Tools\\handoff-audit"
-$workspace = "C:\\Projects\\my project"
-npm install --prefix $tool --ignore-scripts dsh-handoff-audit@0.2.0
+$tool = Join-Path $HOME "Tools/handoff-audit"
+$workspace = "C:\Projects\my project"
+npm install --prefix $tool --ignore-scripts dsh-handoff-audit@0.2.1
 $entry = Join-Path $tool "node_modules/dsh-handoff-audit/lib/cli.js"
 $node = (Get-Command node).Source
 & $node $entry --version
@@ -26,7 +26,7 @@ Linux/macOS：
 ```sh
 tool="$HOME/.local/share/handoff-audit"
 workspace="/absolute/path/to/project"
-npm install --prefix "$tool" --ignore-scripts dsh-handoff-audit@0.2.0
+npm install --prefix "$tool" --ignore-scripts dsh-handoff-audit@0.2.1
 entry="$tool/node_modules/dsh-handoff-audit/lib/cli.js"
 codex mcp add handoff_audit_project -- "$(command -v node)" "$entry" mcp --workspace "$workspace"
 codex mcp list
@@ -34,9 +34,11 @@ codex mcp list
 
 如需在普通终端直接运行 `handoff-audit`，可由用户主动执行 `npm install -g --ignore-scripts <本地 tgz 路径>`；否则使用上面的 `node` 与 `$entry`。
 
+如果 `codex` CLI 不在 PATH（例如只安装了桌面应用），可以直接使用下面的 TOML 配置。若 Windows 的 `git` 不在 PATH，请先确认 Git for Windows 或已有 MinGit 可运行，并让 MCP 进程能找到 Git。先在实际项目目录执行 `git rev-parse --show-toplevel`；非 Git 目录仍可导出，但不能获得完整核验结果，不要盲目初始化整个磁盘或综合目录。
+
 ## 2. 手工配置（可选）
 
-在 `~/.codex/config.toml`（Windows: `%USERPROFILE%/.codex/config.toml`）或宿主支持的受信任项目配置中合并 [TOML 示例](../examples/codex-mcp.toml)。替换 node、已安装脚本与项目的绝对路径。每个项目独立 server 名称；不要将根目录或整个用户目录设置为 workspace。重启/重新加载 Codex，确认三项工具。全局注册不会自动切换工作区；切换项目需要显式重新配置或使用不同名称。勿把含个人绝对路径的配置提交到共享仓库。
+在 `~/.codex/config.toml`（Windows: `%USERPROFILE%/.codex/config.toml`）或宿主支持的受信任项目配置中合并 [TOML 示例](../examples/codex-mcp.toml)。替换 node、已安装脚本与项目的绝对路径。每个项目独立 server 名称；不要将根目录或整个用户目录设置为 workspace。重启/重新加载 Codex，确认三项工具。若当前工作区切换，先确保 MCP 固定根目录与当前项目完全对应。全局注册不会自动切换工作区；切换项目需要显式重新配置或使用不同名称。勿把含个人绝对路径的配置提交到共享仓库。
 
 ## 3. 安装共享 Skill
 
