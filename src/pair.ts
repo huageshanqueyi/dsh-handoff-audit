@@ -23,12 +23,14 @@ export function renderPairedMarkdown(document: HandoffDocument): string {
 }
 export function checkPair(markdown: string, parsed: unknown, document: HandoffDocument, redactedDuringImport = false): 'matched' | 'legacy' | 'legacy_mismatch' | 'legacy_redacted' | 'mismatch' {
 	const text = normalize(markdown);
-	const body = renderHandoffMarkdown(document);
-	if (!text.includes(MARKER)) return text.trimEnd() === body.trimEnd() ? 'legacy' : 'legacy_mismatch';
+	const matchesBody = (body: string, candidate: HandoffDocument) =>
+		body === renderHandoffMarkdown(candidate).trimEnd() ||
+		body === renderHandoffMarkdown(candidate, true).trimEnd();
+	if (!text.includes(MARKER)) return matchesBody(text.trimEnd(), document) ? 'legacy' : 'legacy_mismatch';
 	const match = text.match(/\n<!-- dsh-handoff-pair-v1: ([a-f0-9]{64}) -->\n?$/);
 	if (!match || match[1] !== digest(parsed)) return 'mismatch';
 	const markdownBody = text.slice(0, match.index).trimEnd();
-	if (markdownBody === body.trimEnd()) return 'matched';
+	if (matchesBody(markdownBody, document)) return 'matched';
 	// A valid older exporter could have included URI credentials that are now
 	// redacted on import. The raw parsed value has already passed strict schema
 	// validation in loadHandoff. Only compare its original rendering in memory,
@@ -36,7 +38,7 @@ export function checkPair(markdown: string, parsed: unknown, document: HandoffDo
 	// matching old pair is uncertain and should be re-exported after review.
 	if (redactedDuringImport && document.schemaVersion !== '1.3') {
 		try {
-			if (markdownBody === renderHandoffMarkdown(parsed as HandoffDocument).trimEnd()) return 'legacy_redacted';
+			if (matchesBody(markdownBody, parsed as HandoffDocument)) return 'legacy_redacted';
 		} catch { /* Raw legacy shape could not be rendered; fail closed. */ }
 	}
 	return 'mismatch';

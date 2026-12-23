@@ -112,7 +112,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 - **路径和覆盖保护**：限制在工作区内读写、拒绝路径穿越及不安全的符号链接；默认不覆盖已有交接文件。
 - **凭据保护**：跳过已知敏感路径的文件内容，并对常见 Token、密码、Cookie、密钥及多种 URI（含数据库、缓存连接串 DSN）的凭据尽力脱敏。分享前仍须人工检查。
 - **核验范围**：仅针对 Git 报告的改动文件；普通文件指纹每个最多 16 MiB，总计最多 128 MiB。超限或不安全文件无法完整核验；不同系统的换行符也可能导致指纹不同。
-- **Git 安全隔离**：状态和索引检查使用临时、最小化配置，禁止外部过滤器、fsmonitor、钩子和网络协议。只读取配置以发现有效的全局忽略规则（`core.excludesFile` 或 XDG 默认 ignore），以受限字节副本保留规则，不恢复可执行配置；遇到不可读、特殊文件、相对配置路径或超过 8 MiB 的规则，以及自定义过滤器、include、无法复现的索引或子模块状态时返回 `unverified` / `unverifiable`，不会执行仓库命令。
+- **Git 安全隔离**：状态和索引检查使用临时、最小化配置，禁止外部过滤器、fsmonitor、钩子和网络协议。只读取配置以发现有效的全局忽略规则（`core.excludesFile` 或 XDG 默认 ignore），以受限字节副本保留规则，不恢复可执行配置；遇到不可读、特殊文件、相对配置路径或超过 8 MiB 的规则，以及自定义过滤器、全局/仓库 include、无法复现的索引或子模块状态时返回 `unverified` / `unverifiable`，不会执行仓库命令。Windows Git/MinGit 自带的系统级 LFS 声明仅在当前范围没有启用过滤器时允许通过；系统无条件 include 仅用于只读配置发现，有效忽略规则仍须保留。原生系统/全局属性规则作为数据解析，任何过滤器命令均不加载；条件 include、显式外部属性文件或无法确认规则时仍拒绝核验。
 - **子目录边界**：仅采集当前工作区内的改动和暂存区指纹，核验忽略旧记录中的越界路径且不展示其名称；Commit 与分支仍属于整个仓库。Schema 1.2 新增 `git.workspacePath`（仓库相对工作区，根目录为 `.`），不同子目录不得判为一致；旧 Schema 或脱敏导致范围缺失时返回 `unverifiable`。不会记录设备绝对路径。
 - **隐藏索引标记**：在当前工作区检测 `assume-unchanged` 与 `skip-worktree`；发现标记即返回 `unverified` / `unverifiable`，不修改原索引。
 - **交接文件配对**：新导出的 Markdown 含 JSON 的 SHA-256 配对标记，导入和核验同时校验内容；不一致的新文件对会被拒绝。所有 JSON 文件名（包括自定义名称）都核验同目录 HANDOFF.md。缺失或无标记的文件仍可读取，但明确提示并不得判为完全一致。该标记不是数字签名。
@@ -130,7 +130,7 @@ npm pack
 npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
 ```
 
-自动化 CI 覆盖 Linux / Windows / macOS（ARM64、Intel），Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实 Codex CLI 0.180.0 已在 Linux 与两种 macOS 架构通过 App Server 会话内的直接 MCP 调用。Antigravity 1.6.2 已验证安装及 MCP 配置注册；尚未验证登录后模型自主调用。Codex 模型自主调用和三个平台真实模型会话的完整双向交接同样待验证，SDK 协议测试不能替代它们。详见[双向交接测试范围](docs/CROSS-AGENT.md)与[详细使用文档](docs/USAGE.zh.md)。
+自动化 CI 覆盖 Linux / Windows / macOS（ARM64、Intel），Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实 Codex CLI 0.180.0 已在 Linux 与两种 macOS 架构通过 App Server 会话内的直接 MCP 调用。Antigravity 1.6.2 已验证安装及 MCP 配置注册；随后 Windows Antigravity 2.42.0 的已登录模型会话（用户提供的验收日志，v0.2.1 提交 76dbdae）发现三个原生工具并调用 21 次：导出、导入、篡改拒绝、路径保护及脱敏通过，但 Git 核验因 MinGit 系统级 LFS 配置拦截未通过；本分支修复该问题，真实宿主重新验收仍待完成。Codex 模型自主调用和三个平台真实模型会话的完整双向交接同样待验证，SDK 协议测试不能替代它们。详见[双向交接测试范围](docs/CROSS-AGENT.md)与[详细使用文档](docs/USAGE.zh.md)。
 
 独立 Antigravity Remote Agent 云端 Linux 环境已验证 npm v0.2.0 的 CLI、stdio MCP 协议与跨适配器交接（37 项标准检查通过）。该会话无法动态加载容器内的本地 stdio MCP，11 项真实宿主步骤受限未执行；不能据此宣称模型自主 MCP 调用已通过。相关缺陷已纳入尚未发布的 v0.2.1 修复与回归测试。
 

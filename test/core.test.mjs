@@ -359,3 +359,21 @@ test('超出 1 MiB 的导出在任何文件写入前失败，且不覆盖旧文�
 		assert.equal(readFileSync(filename, 'utf8'), before);
 	} finally { cleanup(dir); }
 });
+
+test('Git 不可核实的 Markdown 用未核实而非否，旧版严格配对仍有效', async () => {
+	const dir=makeTempDir('git-presentation');
+	try {
+		await exportHandoff(dir,baseExportArgs());
+		const doc=JSON.parse(readFileSync(join(dir,'handoff','handoff.json'),'utf8'));
+		const md=readFileSync(join(dir,'handoff','HANDOFF.md'),'utf8');
+		assert.equal(doc.project.isGitRepository,false); // keep existing schema
+		assert.match(md,/是否为 Git 仓库：未核实/);
+		assert.match(md,/项目目标 \[陈述 \(stated\)\]/);
+		const { renderHandoffMarkdown }=await import('../lib/markdown.js');
+		const { checkPair }=await import('../lib/pair.js');
+		const old=renderHandoffMarkdown(doc,true)+'\n'+md.match(/<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		assert.match(old,/是否为 Git 仓库：否/);
+		assert.equal(checkPair(old,doc,doc),'matched');
+		assert.equal(checkPair(old.replace('是否为 Git 仓库：否','是否为 Git 仓库：是'),doc,doc),'mismatch');
+	} finally {cleanup(dir);}
+});

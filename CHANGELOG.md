@@ -11,15 +11,18 @@ this project uses [Semantic Versioning](https://semver.org/).
 - Reject hardlinked JSON and Markdown and existing linked export targets; check file identity and modification state before/after bounded reads. Never echo JSON syntax-error snippets.
 - Create handoff files, temporary files, writer markers and rollback backups with POSIX mode 0600. Windows uses the directory's inherited ACL; choose a private workspace.
 - Schema 1.3 records `fingerprints.worktreeMode` alongside existing SHA-256 values. Mode-only changes are stale when Git tracks the executable bit; different tracking policies or unknown modes are unverifiable. Read 1.0–1.2; legacy dirty snapshots are unverifiable until re-exported.
-- Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. No real Antigravity model sign-in validation is claimed.
+- Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. Automated tests are not real Antigravity model sign-in validation.
 - Redact URI userinfo across schemes (including database/cache/broker DSNs and percent-encoded credentials) during export and import. Exact legacy pairs containing newly detected credentials remain readable only as redacted, unverifiable context; re-export before sharing. Redaction remains best effort; review before sharing.
 
 ### Fixed
 - Report the actual missing sibling `handoff.json` when loading Markdown without its JSON pair.
+- Allow inactive default system-scope Git LFS declarations (Git for Windows/MinGit), expand unconditional system includes only for metadata discovery and preserve effective ignore rules. Inspect index and worktree filter attributes, with all executable Git configuration still isolated; active filters, unsupported config or uncertain attributes fail closed.
+- Display unverified Git repository identity as unknown in Markdown while retaining the strict Schema 1.3 boolean and accepting only exact canonical legacy pair renderings. Normalize the static project-goal status label.
 - Ignore blank stdio lines; terminate on malformed, unsafe or oversized wire input even if the client keeps stdin open. Close the transport and allow in-progress writes/rollback to settle; diagnostic output stays on stderr.
 - Declare MCP output schemas for the three tools, including their structured error results, without changing the existing response contract.
 
 ### Documentation
+- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The fixed commit requires a new real-host run.
 - Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. The v0.2.1 fixes require their own verification.
 
 ## [0.2.0] - 2026-12-23
