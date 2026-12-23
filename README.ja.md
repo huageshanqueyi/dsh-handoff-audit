@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-handoff-audit</h1>
 
-<p align="center">DeepSeek Harness 向けローカルハンドオフ・作業環境検証プラグイン</p>
+<p align="center">DSH・Codex・Antigravity 対応のローカル双方向引き継ぎ監査ツール</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -14,15 +14,19 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
 複数の AI エージェントで開発を進めると、進捗、テスト結果、失敗した方法、ユーザーの制約を何度も説明する必要が生じます。**dsh-handoff-audit** はこれらの情報を標準的な引き継ぎファイルにまとめ、Git スナップショットと SHA-256 フィンガープリントで作業環境の変化を確認します。
 
-本プラグインは DeepSeek Harness（DSH）上で動作します。Codex や Claude Code などのエージェントも出力された文書を参照できますが、それらのホストにネイティブツールを登録したり、会話履歴やアカウントを移行したりする機能ではありません。
+共通の TypeScript コアを DSH のネイティブツール、独立 CLI、Codex と Antigravity 向けのローカル MCP・共通 Agent Skill で利用します。全プラットフォームで同一ファイルペアの出力・読み込み・照合が可能です。会話やアカウントは移行しません。
 
 [クイックスタート](#クイックスタート) · [機能](#機能) · [安全性と制限](#安全性と制限) · [ドキュメント](#ドキュメントとサポート)
+
+[DSH インストール](docs/INSTALL-DSH.md) · [Codex インストール](docs/INSTALL-CODEX.md) · [Antigravity インストール](docs/INSTALL-ANTIGRAVITY.md) · [双方向引き継ぎ例](docs/CROSS-AGENT.md)
+
+CLI: `handoff-audit export --workspace <絶対パス>`（標準入力の UTF-8 JSON）、`handoff-audit import --workspace <絶対パス> --file handoff/handoff.json`、`handoff-audit verify --workspace <絶対パス> --file handoff/handoff.json`。MCP: `handoff-audit mcp --workspace <絶対パス>`。ツールの引数で作業領域を変更できません。
 
 ## クイックスタート
 
@@ -36,14 +40,14 @@
 
 ### 2. インストール
 
-現在は GitHub でソースコードを公開しており、npm や DSH Market には未公開です。DSH のインストール後、リポジトリをクローンし、パッケージを生成してローカルから追加します。
+v0.1.3 は npm で公開済みです。開発版 v0.2.0 は未公開です。DSH のインストール後、レビュー用ブランチからパッケージを生成し、ローカルから追加します。
 
 ```sh
-git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 `web` は実際に利用する DSH プロファイル名に置き換えてください。デスクトップ版では「プラグイン」画面から生成したローカルパッケージを追加できます。インストール後、新しい DSH セッションで 3 つのツールを利用できます。
@@ -114,7 +118,7 @@ Agent A にタスクの状況をまとめさせ、`handoff_export` を呼び出�
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.1.3.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 CI では Linux / Windows、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実ホストテストの手順は[使用ガイド](docs/USAGE.ja.md)を参照してください。

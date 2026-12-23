@@ -1,0 +1,50 @@
+/** Install the real npm tarball into an independent prefix, then exercise its
+ * CLI and stdio server. No registry publish, no real project modifications. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { baseExportArgs, cleanup, commitAll, initRepo, makeTempDir } from './helpers.mjs';
+import { cli, withMcp } from './adapter-helpers.mjs';
+
+const arg = process.argv[2];
+assert.ok(arg, 'Usage: npm run test:packed -- <tarball>');
+assert.ok(process.env.npm_execpath, 'Run via npm run test:packed');
+const install = makeTempDir('packed install'), workspace = join(install,'project 中文');
+try {
+	const prefix = join(install,'prefix');
+	const installed = spawnSync(process.execPath,[process.env.npm_execpath,'install','--prefix',prefix,'--ignore-scripts','--no-audit','--no-fund',resolve(arg)],{
+		encoding:'utf8',timeout:180000,windowsHide:true,
+	});
+	if (installed.error) throw installed.error;
+	assert.equal(installed.status,0,installed.stderr);
+	const packageDir=join(prefix,'node_modules','dsh-handoff-audit');
+	const pkg=JSON.parse(readFileSync(join(packageDir,'package.json'),'utf8'));
+	assert.equal(pkg.version,'0.2.0');
+	assert.equal(pkg.bin['handoff-audit'],'lib/cli.js');
+	const bin=join(packageDir,pkg.bin['handoff-audit']);
+	const shim=join(prefix,'node_modules','.bin',process.platform==='win32'?'handoff-audit.cmd':'handoff-audit');
+	assert.ok(existsSync(shim));
+	if (process.platform!=='win32') {
+		const version=spawnSync(shim,['--version'],{encoding:'utf8'});
+		assert.equal(version.status,0,version.stderr);
+		assert.equal(version.stdout.trim(),'0.2.0');
+	}
+	mkdirSync(workspace);initRepo(workspace);
+	writeFileSync(join(workspace,'source.txt'),'1');commitAll(workspace);
+	writeFileSync(join(workspace,'source.txt'),'2');
+	const pair={filePath:'handoff/handoff.json'};
+	assert.equal(cli(workspace,'export',baseExportArgs({sourceAgent:'Codex'}),bin).status,0);
+	await withMcp(workspace,'antigravity-role',async call=>{
+		assert.equal((await call('import',pair)).untrusted,true);
+		assert.equal((await call('verify',pair)).verdict,'current');
+		writeFileSync(join(workspace,'source.txt'),'3');
+		assert.equal((await call('verify',pair)).verdict,'stale');
+		assert.equal((await call('export',baseExportArgs({sourceAgent:'Antigravity',overwrite:true}))).ok,true);
+	},bin);
+	assert.equal(cli(workspace,'import',pair,bin).data.untrusted,true);
+	assert.equal(cli(workspace,'verify',pair,bin).data.verdict,'current');
+	assert.equal(JSON.parse(readFileSync(join(workspace,pair.filePath),'utf8')).sourceAgent,'Antigravity');
+	assert.ok(existsSync(join(packageDir,'skills','handoff-audit','SKILL.md')));
+	console.log('Installed npm tarball: CLI bin, UTF-8 project, real SDK MCP import/verify/stale/re-export, CLI return handoff passed.');
+} finally {cleanup(install);}

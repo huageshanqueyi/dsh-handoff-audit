@@ -1,8 +1,10 @@
 # 使用文档
 
+[DSH](INSTALL-DSH.md) · [Codex](INSTALL-CODEX.md) · [Antigravity](INSTALL-ANTIGRAVITY.md) · [Cross-agent CLI/MCP](CROSS-AGENT.md)
+
 ## 1. 工作流总览
 
-1. **Agent A（例如 DSH / Codex / Claude Code）** 在项目工作区调用 `handoff_export`，提交项目目标、已完成工作、测试结果、阻塞和下一步计划，生成 `HANDOFF.md` 与 `handoff.json`。
+1. **Agent A（例如 DSH / Codex / Antigravity）** 在项目工作区调用 `handoff_export`，提交项目目标、已完成工作、测试结果、阻塞和下一步计划，生成 `HANDOFF.md` 与 `handoff.json`。
 2. 用户把这两个文件（或整个导出目录）交给 **Agent B**。
 3. **Agent B** 调用 `handoff_import` 读取并校验交接文件，获得带“不可信数据”声明的结构化上下文。
 4. **Agent B** 调用 `handoff_verify` 核验当前工作区与交接快照是否仍然一致，再决定如何继续工作。
@@ -18,7 +20,7 @@
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # 或从 GitHub Release / npm pack 生成的 tarball 安装
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify` 三个工具。如果当前 profile 挂载了 `commands` 服务，也会出现三个斜杠指令。
@@ -258,7 +260,7 @@ npm run test:dsh -- /path/to/dsh-install
 
 # 真实隔离 profile 安装/调用/卸载测试
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.3.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.0.tgz
 ```
 
 运行 `npm test` 时应确保 `git` 在 `PATH` 中，因为测试会在工作区内创建临时 Git 仓库。

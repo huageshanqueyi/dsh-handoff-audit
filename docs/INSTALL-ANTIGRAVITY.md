@@ -1,0 +1,37 @@
+# Google Antigravity（反重力）安装指南 / Antigravity installation
+
+使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主；远程 Agent 必须在远程机器上安装服务并另行设置其项目路径。
+
+## 1. 安装本地包
+
+按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 使用 PowerShell 7 或 POSIX shell 执行 npm install、设置 tool/workspace/entry/node、验证版本的步骤即可（无需运行 Codex 命令）。v0.2.0 是待评审的本地 tgz，不要误装 npm 上的旧版本。
+
+## 2. 注册 MCP
+
+- IDE：Agent 面板菜单 → MCP Servers → Manage MCP Servers → View raw config。
+- App：设置中的 MCP Servers，使用 Copy Config File Path 打开配置文件；如 Knowledge Work 布局隐藏 MCP Servers，切换 Software Engineering 布局。
+- CLI：支持 `/mcp` 管理服务器及 `agy mcp` 命令。
+
+官方文档列出用户级 `~/.gemini/config/mcp_config.json`，项目级 `<workspace>/.agents/mcp_config.json`；Windows 以实际用户目录为准。优先使用受信任的项目配置，或为每个项目命名独立服务器。将 [JSON 示例](../examples/antigravity-mcp.json) 合并到现有 `mcpServers`（不要覆盖其他条目），替换三处真实绝对路径，例如：
+
+```json
+{
+  "mcpServers": {
+    "handoff_audit_project": {
+      "command": "C:/Program Files/nodejs/node.exe",
+      "args": ["C:/Tools/handoff-audit/node_modules/dsh-handoff-audit/lib/cli.js", "mcp", "--workspace", "C:/Projects/my project"],
+      "timeoutSeconds": 120
+    }
+  }
+}
+```
+
+Windows JSON 使用正斜杠或双反斜杠。Linux/macOS 用 `command -v node` 的绝对路径以及已安装脚本和项目路径。不用 npx（防止运行时下载）或 remote serverUrl。保存并重载/重启服务器；保持工具审批开启。CLI 可用 `agy mcp list` 检查。配置里没有 OAuth/密钥，也不存在 HTTP 端口。
+
+## 3. 安装 Skill / 双向交接
+
+复制已安装包的 `skills/handoff-audit` 目录至该项目的 `.agents/skills/handoff-audit/`，同 [Codex Skill 安装步骤](INSTALL-CODEX.md)。官方文档也支持全局 Skill 位置，但项目级最容易明确作用范围。重载 Skills 或新开会话，调用 `/handoff-audit`（宿主支持时）或明确要求使用 Skill。先 import → verify → 经用户授权继续 → export，再把两份文件交给 Codex/DSH。
+
+If connection fails, check executable/script paths, workspace trust and permissions, rather than widening the root. Remove only the entry you created (CLI: `agy mcp remove handoff_audit_project`) and the copied skill to uninstall. This server has no telemetry or uploads; Antigravity itself may send tool results to its model according to host settings. Review the data before supplying a handoff.
+
+Official references: [Antigravity MCP](https://antigravity.google/docs/mcp/), [Antigravity Skills](https://antigravity.google/docs/skills/). Antigravity actual host has not been exercised in our current environment; official configuration and actual SDK stdio integration are distinct from real UI/agent validation.

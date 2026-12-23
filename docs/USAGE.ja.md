@@ -1,8 +1,10 @@
 # 使い方
 
+[DSH](INSTALL-DSH.md) · [Codex](INSTALL-CODEX.md) · [Antigravity](INSTALL-ANTIGRAVITY.md) · [Cross-agent CLI/MCP](CROSS-AGENT.md)
+
 ## 1. ワークフロー
 
-1. **Agent A**（DSH / Codex / Claude Code）がプロジェクトの作業ディレクトリで `handoff_export` を呼び出し、`HANDOFF.md` と `handoff.json` を出力します。
+1. **Agent A**（DSH / Codex / Antigravity）がプロジェクトの作業ディレクトリで `handoff_export` を呼び出し、`HANDOFF.md` と `handoff.json` を出力します。
 2. ユーザーがそのファイル（または出力ディレクトリ全体）を **Agent B** に渡します。
 3. **Agent B** が `handoff_import` で検証し、「信頼できないデータ」と明示された構造化コンテキストを受け取ります。
 4. **Agent B** が `handoff_verify` で現在の作業ディレクトリが記録と一致するか確認してから作業を続けます。
@@ -16,7 +18,7 @@ Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2` と `0.3.0-rc.
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # または
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 デスクトップ版は「プラグイン」からローカルディレクトリまたはインストールパッケージを追加します。新しいセッションで 3 つのツールが利用できます。`commands` サービスがあるプロファイルではスラッシュコマンドも登録されます。
@@ -107,7 +109,7 @@ npm run build
 npm test
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.1.3.tgz
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.0.tgz
 ```
 
 `npm test` では `git` が `PATH` にある必要があります。

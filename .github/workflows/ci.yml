@@ -48,6 +48,7 @@ jobs:
           npm pack --pack-destination ./packs
           tgz="$(ls packs/*.tgz | head -n 1)"
           node scripts/check-pack.mjs "$tgz"
+          npm run test:packed -- "$tgz"
 
   dsh-integration:
     name: Real DSH ${{ matrix.dsh }} on Node 24

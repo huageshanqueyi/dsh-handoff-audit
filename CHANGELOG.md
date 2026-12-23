@@ -5,6 +5,20 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-23 (unreleased)
+
+### Added
+- Host-independent core entrypoint and shared DSH/MCP tool schema; retain DSH native tools and slash commands.
+- Standalone handoff-audit CLI for export (UTF-8 JSON stdin), import and verify; JSON results and separate error exit codes.
+- Official MCP TypeScript SDK 1.32.3 local stdio server, exposing the same three tools without HTTP, sampling or remote services.
+- Shared Agent Skill and per-platform installation/configuration examples for Codex and Google Antigravity, with Windows-first instructions and a bidirectional workflow.
+- CLI, SDK wire-protocol, cross-adapter, malicious input and installed-tarball regressions; real DSH rc.2/rc.4 host tests retained and extended.
+
+### Security
+- Explicit fixed local workspace, rechecked root identity, portable non-sensitive relative paths, bounded input, poison-key rejection, no concurrent MCP audit, and stdout reserved for protocol messages. No action commands from handoffs are executed.
+- Preserve Schema 1.2 and legacy 1.0/1.1 reads; all existing Git isolation, redaction, pair, scope, hidden-index and recovery checks are retained.
+- Host model and UI integration is not inferred from SDK clients; data returned to a host follows that host's own handling policies.
+
 ## [0.1.3] - 2026-12-22
 
 ### Security

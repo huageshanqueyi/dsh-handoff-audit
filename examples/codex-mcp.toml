@@ -1,0 +1,7 @@
+# Copy just this table into your trusted Codex config.toml. Replace BOTH
+# absolute paths. Windows TOML forward slashes avoid backslash escaping.
+[mcp_servers.handoff_audit_project]
+command = "C:/Program Files/nodejs/node.exe"
+args = ["C:/Tools/handoff-audit/node_modules/dsh-handoff-audit/lib/cli.js", "mcp", "--workspace", "C:/Projects/my project"]
+startup_timeout_sec = 20
+tool_timeout_sec = 120

@@ -1,5 +1,7 @@
 # 交接审计（dsh-handoff-audit）
 
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
 `dsh-handoff-audit` 为 DeepSeek Harness（DSH）提供跨 AI Agent 的开发任务交接能力：在使用 DSH、Codex 或 Claude Code 开发同一项目时，导出一份标准交接文件，让另一个 Agent 在不依赖原始会话的情况下理解项目进度、约束、失败尝试和下一步任务。
 
 它不是聊天记录导出器，也不迁移账号、Cookie 或密钥。
@@ -48,7 +50,7 @@
 在 DSH 中把插件目录或 `.tgz` 安装到目标 profile，例如：
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 桌面版可在「插件」页选择本地目录或安装包。安装后开新会话即可使用三个工具；斜杠指令取决于当前 profile 是否挂载 `commands` 服务。

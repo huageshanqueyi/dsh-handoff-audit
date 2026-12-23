@@ -1,0 +1,56 @@
+# OpenAI Codex 安装指南 / Codex installation
+
+本项目使用 Codex 官方支持的本地 stdio MCP 与 Agent Skill；不是已上架的 Codex 插件。Codex CLI、桌面客户端或扩展的本地配置依宿主版本而异。要求本机 Node.js 22.19+ (22.x) 或 24+、Git、可访问项目的 Codex；不需要在本服务中配置 API Key。
+
+## 1. 安装真实 tgz 到独立工具目录（Windows 优先）
+
+构建包时从评审分支运行 `npm ci && npm pack`（PowerShell 5 分开执行两条命令），见 [DSH 构建步骤](INSTALL-DSH.md)。**v0.2.0 尚未发布 npm**。将实际 tgz 路径替换到下列 PowerShell 7 命令：
+
+```powershell
+$tool = "C:\\Tools\\handoff-audit"
+$workspace = "C:\\Projects\\my project"
+npm install --prefix $tool --ignore-scripts "C:\\Downloads\\dsh-handoff-audit-0.2.0.tgz"
+$entry = Join-Path $tool "node_modules/dsh-handoff-audit/lib/cli.js"
+$node = (Get-Command node).Source
+& $node $entry --version
+codex mcp add handoff_audit_project -- $node $entry mcp --workspace $workspace
+codex mcp list
+```
+
+安装依赖时 npm 可能访问 registry；启动后服务不访问网络。直接启动 node（不使用 npx/.cmd 或 shell 包装器），避免每次启动下载或 Windows 命令行转义问题。
+
+Linux/macOS：
+
+```sh
+tool="$HOME/.local/share/handoff-audit"
+workspace="/absolute/path/to/project"
+npm install --prefix "$tool" --ignore-scripts /absolute/path/dsh-handoff-audit-0.2.0.tgz
+entry="$tool/node_modules/dsh-handoff-audit/lib/cli.js"
+codex mcp add handoff_audit_project -- "$(command -v node)" "$entry" mcp --workspace "$workspace"
+codex mcp list
+```
+
+如需在普通终端直接运行 `handoff-audit`，可由用户主动执行 `npm install -g --ignore-scripts <本地 tgz 路径>`；否则使用上面的 `node` 与 `$entry`。
+
+## 2. 手工配置（可选）
+
+在 `~/.codex/config.toml`（Windows: `%USERPROFILE%/.codex/config.toml`）或宿主支持的受信任项目配置中合并 [TOML 示例](../examples/codex-mcp.toml)。替换 node、已安装脚本与项目的绝对路径。每个项目独立 server 名称；不要将根目录或整个用户目录设置为 workspace。重启/重新加载 Codex，确认三项工具。全局注册不会自动切换工作区；切换项目需要显式重新配置或使用不同名称。勿把含个人绝对路径的配置提交到共享仓库。
+
+## 3. 安装共享 Skill
+
+在已安装包的 `skills/handoff-audit/SKILL.md` 中检查内容，再将整个目录复制到目标项目的 `.agents/skills/handoff-audit/`。例如 PowerShell（已有目录时先核对，避免覆盖自定义 Skill）：
+
+```powershell
+New-Item -ItemType Directory -Force "$workspace/.agents/skills" | Out-Null
+Copy-Item -Recurse "$tool/node_modules/dsh-handoff-audit/skills/handoff-audit" "$workspace/.agents/skills/"
+```
+
+Linux/macOS: `mkdir -p "$workspace/.agents/skills"; cp -R "$tool/node_modules/dsh-handoff-audit/skills/handoff-audit" "$workspace/.agents/skills/"`。新开会话，要求使用 handoff-audit Skill。先 import，再 verify；只在人工确认后进行 overwrite。配置和 Skill 安装会影响 Git 状态，安装后再生成快照，或使用事先约定的忽略规则。
+
+## 4. 核验与排错
+
+查看工具列表有 `handoff_export`、`handoff_import`、`handoff_verify`（宿主可能加 server 前缀）。向 Agent 明确指定项目及相对文件路径。若没有工具，检查 node/脚本绝对路径、当前项目、宿主信任及 MCP 配置；不要通过扩大权限解决。CLI fallback (from the installed local prefix, no global PATH modification): `node "$entry" verify --workspace "$workspace" --file handoff/handoff.json`。
+
+Remove a global registration with `codex mcp remove handoff_audit_project`; remove only the copied Skill when no longer needed. No account login is required by the MCP server itself. A Codex model-backed session is subject to its own network, policies and data handling; MCP results are returned to the host.
+
+Official references: [Codex MCP](https://developers.openai.com/codex/mcp), [Codex skills](https://developers.openai.com/codex/skills), [Plugin architecture](https://developers.openai.com/plugins/concepts/plugins). See [cross-agent walkthrough](CROSS-AGENT.md). Host-specific validation is documented there; SDK tests alone do not certify Codex UI behavior.

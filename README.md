@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-handoff-audit</h1>
 
-<p align="center">面向 DeepSeek Harness 的本地 Agent 交接与工作区核验插件</p>
+<p align="center">适用于 DSH、Codex 与 Antigravity 的本地双向交接与工作区核验工具</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -14,15 +14,19 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
 当你在多个 AI Agent 之间切换开发任务时，往往需要重新解释项目进度、测试结果、失败尝试及用户约束。**dsh-handoff-audit** 将这些信息保存为标准交接文件，并通过 Git 快照与 SHA-256 指纹检查当前工作区是否发生变化。
 
-本插件运行于 DeepSeek Harness（DSH）。Codex、Claude Code 等其他 Agent 可以读取生成的交接文档，但本项目不为它们注册原生插件工具，也不迁移聊天记录或账号。
+一套 TypeScript 核心，三个平台：DSH 原生插件、Codex 与 Antigravity 的本地 MCP 和共享 Agent Skill，并提供独立 CLI。三者均可导出、导入和核验同一交接文件对；不迁移聊天记录或账号。
 
 [快速开始](#快速开始) · [功能](#功能) · [安全与限制](#安全与限制) · [完整文档](#文档与支持)
+
+[DSH 安装](docs/INSTALL-DSH.md) · [Codex 安装](docs/INSTALL-CODEX.md) · [Antigravity 安装](docs/INSTALL-ANTIGRAVITY.md) · [双向交接实例](docs/CROSS-AGENT.md)
+
+CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录（用 node 调用脚本），或经用户主动全局安装该 tgz 后执行 `handoff-audit export --workspace <绝对路径>`（从 stdin 读取 JSON）、`handoff-audit import --workspace <绝对路径> --file handoff/handoff.json` 和 `handoff-audit verify --workspace <绝对路径> --file handoff/handoff.json`。MCP 使用 `handoff-audit mcp --workspace <绝对路径>`；工具无法修改根目录。详见安装指南。
 
 ## 快速开始
 
@@ -31,19 +35,19 @@
 | 项目 | 要求 |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | 声明兼容 `^0.3.0-rc.2`；已实际测试 `0.3.0-rc.2`、`0.3.0-rc.4` |
+| DeepSeek Harness | 仅使用 DSH 适配器时需要；声明兼容 `^0.3.0-rc.2`；已实际测试 `0.3.0-rc.2`、`0.3.0-rc.4` |
 | Git | 用于工作区核验；非 Git 工作区仍可导出，但无法完整核验 |
 
 ### 2. 安装
 
-当前代码通过 GitHub 提供，未发布到 npm 或 DSH Market。可克隆仓库、构建并打包后安装（需已安装 DSH）：
+v0.1.3 已发布至 npm；本开发分支的 v0.2.0 尚未发布。以下从评审分支构建并安装本地包（DSH 安装需要 DSH 宿主）：
 
 ```sh
-git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 将 `web` 替换为你正在使用的 DSH profile。桌面版也可从「插件」页添加生成的本地安装包。安装后新开 DSH 会话即可使用三个工具。
@@ -61,7 +65,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
 | 文件 | 用途 |
 | --- | --- |
 | `handoff/HANDOFF.md` | 人类与其他 Agent 可直接阅读的交接摘要 |
-| `handoff/handoff.json` | 供 DSH 插件导入和核验的结构化数据 |
+| `handoff/handoff.json` | 供所有适配器导入和核验的结构化数据 |
 
 在接手同一工作区的 DSH 会话中：
 
@@ -114,7 +118,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.1.3.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 自动化 CI 覆盖 Linux / Windows、Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实宿主测试的运行方法见[详细使用文档](docs/USAGE.zh.md)。
