@@ -4,7 +4,7 @@
 
 ## 1. 安装本地包
 
-按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 使用 PowerShell 7 或 POSIX shell 执行 npm install、设置 tool/workspace/entry/node、验证版本的步骤即可（无需运行 Codex 命令）。v0.2.0 是待评审的本地 tgz，不要误装 npm 上的旧版本。
+按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 使用 PowerShell 7 或 POSIX shell 执行 npm install、设置 tool/workspace/entry/node、验证版本的步骤即可（无需运行 Codex 命令）。v0.2.0 目前需从 GitHub main 构建本地 tgz，不要误装 npm 上的旧版本。真实 CLI 已验证安装和 MCP 配置注册，登录后的模型工具调用仍待验证。
 
 ## 2. 注册 MCP
 

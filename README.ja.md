@@ -40,10 +40,10 @@ CLI: `handoff-audit export --workspace <絶対パス>`（標準入力の UTF-8 J
 
 ### 2. インストール
 
-v0.1.3 は npm で公開済みです。開発版 v0.2.0 は未公開です。DSH のインストール後、レビュー用ブランチからパッケージを生成し、ローカルから追加します。
+v0.1.3 は npm で公開済みです。GitHub main の v0.2.0 は npm で未公開です。DSH のインストール後、main ブランチからパッケージを生成し、ローカルから追加します。
 
 ```sh
-git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
@@ -121,7 +121,7 @@ npm pack
 npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
-CI では Linux / Windows、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実ホストテストの手順は[使用ガイド](docs/USAGE.ja.md)を参照してください。
+CI では Linux / Windows / macOS（ARM64・Intel）、Node.js 22.19 / 24、および DSH rc.2 / rc.4 の実ホストテストを実施します。rc.4 では隔離プロファイルでのインストール・引き継ぎ・アンインストールも検証します。実際の Codex CLI 0.180.0 で Linux と両 macOS アーキテクチャの App Server セッション内の直接 MCP 呼び出しに成功しました。Antigravity 1.6.2 はインストールと MCP 設定登録まで確認済みです。ログイン後のモデル主導の呼び出し、Codex のモデル主導の呼び出し、3 プラットフォームの実モデルセッション間の完全な双方向引き継ぎは未検証です。SDK プロトコルテストとは区別しています。[テスト範囲](docs/CROSS-AGENT.md)と[使用ガイド](docs/USAGE.ja.md)を参照してください。
 
 ## ドキュメントとサポート
 

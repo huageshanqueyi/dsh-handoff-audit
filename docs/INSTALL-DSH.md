@@ -2,10 +2,10 @@
 
 DSH retains the three native tools and optional slash commands. Node.js 22.19+ (22.x) or 24+ and DSH 0.3.0-rc.2/rc.4 are the compatibility targets. No MCP or separate Skill is required for DSH.
 
-v0.1.3 已发布 npm；v0.2.0 本开发版本尚未发布。先从评审分支构建真实包（Windows PowerShell、Linux/macOS 终端通用）：
+v0.1.3 已发布至 npm；GitHub main 中的 v0.2.0 尚未发布至 npm。先从 main 构建真实包（Windows PowerShell、Linux/macOS 终端通用）：
 
 ```sh
-git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack

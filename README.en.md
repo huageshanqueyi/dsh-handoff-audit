@@ -40,10 +40,10 @@ Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 arg
 
 ### 2. Installation
 
-v0.1.3 is published on npm; the v0.2.0 development branch is not published. With DSH installed, clone, build, pack and install the local package:
+v0.1.3 is published on npm; v0.2.0 on GitHub main is not yet published to npm. With DSH installed, clone main, build, pack and install the local package:
 
 ```sh
-git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
@@ -121,7 +121,7 @@ npm pack
 npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
-CI covers Linux and Windows, Node.js 22.19 and 24, and real DSH Host tests for rc.2 and rc.4. The rc.4 job also tests isolated-profile installation, handoff and removal. See the [usage guide](docs/USAGE.md) for real-host test instructions.
+CI covers Linux, Windows and macOS (ARM64 and Intel), Node.js 22.19 and 24, and real DSH host tests for rc.2 and rc.4, including isolated-profile installation and removal on rc.4. Real Codex CLI 0.180.0 passed direct MCP calls inside App Server sessions on Linux and both macOS architectures. Antigravity 1.6.2 installation and MCP configuration registration passed; authenticated model-selected calls remain unverified, as do Codex model-selected calls and the full live three-platform model handoff. SDK protocol tests do not establish those results. See [test scope](docs/CROSS-AGENT.md) and the [usage guide](docs/USAGE.md).
 
 ## Documentation and support
 

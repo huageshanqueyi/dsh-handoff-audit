@@ -40,10 +40,10 @@ CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录�
 
 ### 2. 安装
 
-v0.1.3 已发布至 npm；本开发分支的 v0.2.0 尚未发布。以下从评审分支构建并安装本地包（DSH 安装需要 DSH 宿主）：
+v0.1.3 已发布至 npm；GitHub main 中的 v0.2.0 尚未发布至 npm。请从 main 构建并安装本地包（DSH 安装需要 DSH 宿主）：
 
 ```sh
-git clone --branch feat/cross-agent-handoff-v0.2.0 https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
@@ -121,7 +121,7 @@ npm pack
 npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
-自动化 CI 覆盖 Linux / Windows、Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实宿主测试的运行方法见[详细使用文档](docs/USAGE.zh.md)。
+自动化 CI 覆盖 Linux / Windows / macOS（ARM64、Intel），Node.js 22.19 / 24，以及 DSH rc.2 / rc.4 真实宿主测试；rc.4 还验证隔离 profile 的安装、交接流程及卸载。真实 Codex CLI 0.180.0 已在 Linux 与两种 macOS 架构通过 App Server 会话内的直接 MCP 调用。Antigravity 1.6.2 已验证安装及 MCP 配置注册；尚未验证登录后模型自主调用。Codex 模型自主调用和三个平台真实模型会话的完整双向交接同样待验证，SDK 协议测试不能替代它们。详见[双向交接测试范围](docs/CROSS-AGENT.md)与[详细使用文档](docs/USAGE.zh.md)。
 
 ## 文档与支持
 

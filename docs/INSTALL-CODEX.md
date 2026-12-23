@@ -4,7 +4,7 @@
 
 ## 1. 安装真实 tgz 到独立工具目录（Windows 优先）
 
-构建包时从评审分支运行 `npm ci && npm pack`（PowerShell 5 分开执行两条命令），见 [DSH 构建步骤](INSTALL-DSH.md)。**v0.2.0 尚未发布 npm**。将实际 tgz 路径替换到下列 PowerShell 7 命令：
+构建包时从 GitHub main 运行 `npm ci && npm pack`（PowerShell 5 分开执行两条命令），见 [DSH 构建步骤](INSTALL-DSH.md)。**v0.2.0 尚未发布 npm**。将实际 tgz 路径替换到下列 PowerShell 7 命令：
 
 ```powershell
 $tool = "C:\\Tools\\handoff-audit"
