@@ -418,6 +418,69 @@ test('URL query keys use one tolerant form decode, retaining raw keys, order and
 	}
 });
 
+// Independent expected vocabulary, rather than importing the implementation's
+// list: a mistaken deletion from the common key pattern must fail this test.
+const commonKeyFamilies = [
+	['api','key'], ['access','token'], ['refresh','token'], ['auth','token'],
+	['id','token'], ['client','secret'], ['secret','key'], ['private','key'], ['session','id'],
+];
+const expectedCommonKeys = [
+	...commonKeyFamilies.flatMap(([a,b])=>[a+b,a+'_'+b,a+'-'+b]),
+	'password','passwd','pwd','secret','token','authorization','credential','cookie','set-cookie',
+];
+const expectedUrlOnlyKeys = [
+	'key','sig','signature','auth','session','code','x-amz-signature','x-amz-credential','x-amz-security-token',
+];
+const mixedCase = key=>[...key].map((c,i)=>i%2===0?c.toUpperCase():c).join('');
+const pct = char=>'%'+char.charCodeAt(0).toString(16).padStart(2,'0');
+const keyForms = key=>[
+	key,mixedCase(key),pct(key[0])+key.slice(1),
+	[...mixedCase(key)].map((c,i)=>i%2===0?pct(c):c).join(''),
+	[...key].map(pct).join(''),
+];
+
+test('shared vocabulary preserves every established prose key alias, quoted and unquoted', () => {
+	for(const key of expectedCommonKeys) {
+		for(const spelling of [key,mixedCase(key)]) {
+			for(const value of ['SyntheticFamilyCredential','"Synthetic Family Credential"']) {
+				const input=spelling+'='+value;
+				const output=redactSecrets(input);
+				assert.ok(output.includes('[REDACTED]'),spelling);
+				assert.ok(!output.includes('Synthetic'),spelling);
+				assert.equal(redactSecrets(output),output,spelling);
+			}
+		}
+	}
+	// URL-only keys must not start masking unrelated ordinary prose.
+	for(const key of ['code','key','sig','signature','session','auth']) {
+		const ordinary=key+'=ExampleLabel';assert.equal(redactSecrets(ordinary),ordinary);
+	}
+});
+
+test('all common and URL-only key aliases match plain, case-mixed and encoded query/fragment names', () => {
+	for(const key of [...expectedCommonKeys,...expectedUrlOnlyKeys]) {
+		for(const spelling of keyForms(key)) {
+			const input='https://example.invalid/a%2fb?'+spelling+'=SyntheticFamilyCredential&mode=read&'+spelling+'=Encoded%26Value#'+spelling+'=FragmentValue';
+			const expected='https://example.invalid/a%2fb?'+spelling+'=[REDACTED]&mode=read&'+spelling+'=[REDACTED]#'+spelling+'=[REDACTED]';
+			assert.equal(redactSecrets(input),expected,spelling);
+			assert.equal(redactSecrets(expected),expected,spelling);
+		}
+	}
+});
+
+test('near-miss URL names do not activate generic substring rules; known token names still redact', () => {
+	const normal=['client_id','client-secret-name','token_type','api-key-label','not-cookie','custom-token','my-password','session_identifier','not%2dcookie','client%255Fsecret','client+secret','client_secret%ZZ'];
+	for(const name of normal) {
+		const input='https://example.invalid/path?'+name+"='label'&mode=read&x=1";
+		assert.equal(redactSecrets(input),input,name);
+		assert.equal(redactSecrets(input+'#'+name+'=label'),input+'#'+name+'=label',name);
+	}
+	const input='https://example.invalid/?not-cookie=label&client%2dsecret=SensitiveFixture&client_id=public';
+	assert.equal(redactSecrets(input),'https://example.invalid/?not-cookie=label&client%2dsecret=[REDACTED]&client_id=public');
+	assert.equal(redactSecrets('https://example.invalid/?ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789=label&mode=read'),'https://example.invalid/?[REDACTED TOKEN]=label&mode=read');
+	assert.equal(redactSecrets('https://example.invalid/?redirect=https://nested.invalid/?client%2Dsecret=SensitiveFixture&mode=read'),'https://example.invalid/?redirect=https://nested.invalid/?client%2Dsecret=[REDACTED]&mode=read');
+});
+
 test('shared core redacts encoded query credentials and accepts only the original historical pair', async () => {
 	const {initRepo,commitAll}=await import('./helpers.mjs');
 	const {importHandoff,verifyHandoff}=await import('../lib/core.js');

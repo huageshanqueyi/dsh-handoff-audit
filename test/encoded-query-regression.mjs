@@ -11,14 +11,14 @@ export async function assertEncodedQueryAdapters(workspace, renderPairedMarkdown
 	const secret='SyntheticQueryCredential';
 	const encoded='Synthetic%51ueryCredential%26%23';
 	const uris=[
-		'https://example.invalid/?%74oken='+secret+'&mode=read',
-		'https://example.invalid/?api%5Fkey='+encoded+'&view=full',
-		'https://example.invalid/?redirect=https://nested.invalid/?%54OKEN='+secret+'&x=1',
+		'https://example.invalid/?%74oken='+secret+'&client%2dsecret='+secret+'&mode=read&client_id=public',
+		'https://example.invalid/?api%5Fkey='+encoded+'&client_secret='+encoded+'&x-amz-security-token='+secret+'&view=full',
+		'https://example.invalid/?redirect=https://nested.invalid/?%54OKEN='+secret+'&%43%6C%69%65%6E%74%2D%53%65%63%72%65%74='+secret+'&auth%5ftoken='+encoded+'&not-cookie=label&x=1',
 	];
 	const expected=[
-		'https://example.invalid/?%74oken=[REDACTED]&mode=read',
-		'https://example.invalid/?api%5Fkey=[REDACTED]&view=full',
-		'https://example.invalid/?redirect=https://nested.invalid/?%54OKEN=[REDACTED]&x=1',
+		'https://example.invalid/?%74oken=[REDACTED]&client%2dsecret=[REDACTED]&mode=read&client_id=public',
+		'https://example.invalid/?api%5Fkey=[REDACTED]&client_secret=[REDACTED]&x-amz-security-token=[REDACTED]&view=full',
+		'https://example.invalid/?redirect=https://nested.invalid/?%54OKEN=[REDACTED]&%43%6C%69%65%6E%74%2D%53%65%63%72%65%74=[REDACTED]&auth%5ftoken=[REDACTED]&not-cookie=label&x=1',
 	];
 	const args=baseExportArgs({projectGoal:uris[0],completed:[{summary:'fixture',evidence:[uris[1]]}],tests:[{command:uris[2],result:'unknown'}],overwrite:true});
 	const path={filePath:'handoff/handoff.json'}, json=join(workspace,path.filePath), md=join(workspace,'handoff','HANDOFF.md');
