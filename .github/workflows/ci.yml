@@ -51,12 +51,12 @@ jobs:
           tgz="$(ls packs/*.tgz | head -n 1)"
           node scripts/check-pack.mjs "$tgz"
           npm run test:packed -- "$tgz"
-      - name: Real Codex App Server thread on macOS
-        if: matrix.os == 'macos-latest'
+      - name: Real Codex App Server thread (Linux/macOS)
+        if: matrix.os == 'macos-latest' || (matrix.os == 'ubuntu-latest' && matrix.node == '24.x')
         shell: bash
         run: |
           set -euo pipefail
-          sw_vers
+          if [[ "$RUNNER_OS" == "macOS" ]]; then sw_vers; else uname -sr; fi
           uname -m
           npm install --prefix "$RUNNER_TEMP/codex-host" @openai/codex@0.180.0 --no-audit --no-fund
           tgz="$(ls packs/*.tgz | head -n 1)"
