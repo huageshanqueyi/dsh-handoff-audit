@@ -1,0 +1,12 @@
+{
+  "projectGoal": "Complete the requested feature; implementation is in progress",
+  "sourceAgent": "Codex",
+  "outputDir": "handoff",
+  "completed": [{"summary": "Reviewed the existing implementation", "verification": "stated"}],
+  "tests": [],
+  "incomplete": [{"summary": "Run the requested compatibility checks", "verification": "unverified"}],
+  "failedApproaches": [],
+  "blockers": [],
+  "constraints": ["Do not push or publish without explicit user approval"],
+  "nextSteps": [{"task": "Run tests and review the results", "acceptanceCriteria": ["Tests run successfully or failures are documented"]}]
+}

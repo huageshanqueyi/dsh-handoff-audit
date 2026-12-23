@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as plugin from '../lib/index.js';
+import { cli, withMcp } from './adapter-helpers.mjs';
 import { baseExportArgs, cleanup, commitAll, initRepo, makeTempDir } from './helpers.mjs';
 
 const prefix = process.argv[2];
@@ -153,6 +154,48 @@ try {
 	assert.equal(verifyCommand?.result.kind, 'success', verifyCommand?.result.text);
 	assert.match(verifyCommand.result.text, /交接核验报告/);
 
+	// Cross-adapter handoff with the real DSH tool pipeline. The SDK roles
+	// model Codex/Antigravity's local MCP interface, not their authenticated UI.
+	const pair = { filePath: 'handoff/handoff.json' };
+	const report = sourceAgent => baseExportArgs({ sourceAgent, overwrite: true });
+	const dshReceive = async () => {
+		const imported = await callTool(ctx, 'handoff_import', pair);
+		assert.equal(imported.isError, false, textOf(imported));
+		assert.equal(imported.value.untrusted, true);
+		const verified = await callTool(ctx, 'handoff_verify', pair);
+		assert.equal(verified.isError, false, textOf(verified));
+		assert.equal(verified.value.verdict, 'current', JSON.stringify(verified.value.staleReasons));
+	};
+	const dshSend = async () => {
+		const out = await callTool(ctx, 'handoff_export', report('DSH'));
+		assert.equal(out.isError, false, textOf(out));
+	};
+	const mcpReceive = async call => {
+		assert.equal((await call('import', pair)).untrusted, true);
+		assert.equal((await call('verify', pair)).verdict, 'current');
+	};
+	// Codex CLI -> Antigravity MCP -> DSH native -> Codex MCP.
+	assert.equal(cli(workspace, 'export', report('Codex')).status, 0);
+	await withMcp(workspace, 'antigravity-role', async call => {
+		await mcpReceive(call);
+		writeFileSync(join(workspace, 'src', 'index.ts'), 'export const value = 3;\n');
+		await call('export', report('Antigravity'));
+	});
+	await dshReceive();
+	await dshSend();
+	await withMcp(workspace, 'codex-role', async call => {
+		await mcpReceive(call);
+		writeFileSync(join(workspace, 'src', 'index.ts'), 'export const value = 4;\n');
+		await call('export', report('Codex'));
+	});
+	// DSH -> Codex -> DSH.
+	await dshReceive();
+	await dshSend();
+	assert.equal(cli(workspace, 'import', pair).data.untrusted, true);
+	assert.equal(cli(workspace, 'verify', pair).data.verdict, 'current');
+	assert.equal(cli(workspace, 'export', report('Codex')).status, 0);
+	await dshReceive();
+
 	// 6. Unload and reload: tools and commands disappear and return cleanly.
 	await first.dispose();
 	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
@@ -176,4 +219,4 @@ try {
 	cleanup(workspace);
 }
 
-console.log(`DSH ${version}: real Host tools, slash commands, unload and reload passed.`);
+console.log(`DSH ${version}: real Host tools, slash commands, cross-adapter CLI/SDK MCP roundtrips, unload and reload passed.`);

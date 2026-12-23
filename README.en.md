@@ -4,7 +4,7 @@
 
 <h1 align="center">dsh-handoff-audit</h1>
 
-<p align="center">Local agent handoff and workspace verification for DeepSeek Harness</p>
+<p align="center">Local bidirectional handoff audit for DSH, Codex and Antigravity</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -14,15 +14,19 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
 Switching between AI agents often means explaining the same project progress, test results, failed attempts and user constraints again. **dsh-handoff-audit** turns that information into standard handoff files and checks for workspace drift using Git snapshots and SHA-256 fingerprints.
 
-This plugin runs in DeepSeek Harness (DSH). Other agents, including Codex and Claude Code, can read the exported handoff documents, but the project does not register native tools in those hosts or migrate chat history or accounts.
+A shared TypeScript core powers native DSH tools, a standalone CLI, and local MCP plus a shared Agent Skill for Codex and Antigravity. All can export, import and verify the same file pair; no chat/account migration.
 
 [Quick start](#quick-start) · [Features](#features) · [Security and limitations](#security-and-limitations) · [Documentation](#documentation-and-support)
+
+[DSH installation](docs/INSTALL-DSH.md) · [Codex installation](docs/INSTALL-CODEX.md) · [Antigravity installation](docs/INSTALL-ANTIGRAVITY.md) · [Cross-agent walkthrough](docs/CROSS-AGENT.md)
+
+Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 argument JSON via stdin), `handoff-audit import --workspace <absolute-project> --file handoff/handoff.json`, `handoff-audit verify --workspace <absolute-project> --file handoff/handoff.json`. MCP: `handoff-audit mcp --workspace <absolute-project>`. Tool calls cannot change its scope. Install from the tested local tarball, not the unpublished npm version.
 
 ## Quick start
 
@@ -36,14 +40,14 @@ This plugin runs in DeepSeek Harness (DSH). Other agents, including Codex and Cl
 
 ### 2. Installation
 
-The source is available on GitHub; the package is not published to npm or DSH Market. With DSH installed, clone, build, pack and install the local package:
+v0.1.3 is published on npm; v0.2.0 on GitHub main is not yet published to npm. With DSH installed, clone main, build, pack and install the local package:
 
 ```sh
-git clone https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 Replace `web` with your actual DSH profile. Desktop users can also add the generated local package from the Plugins page. Start a new DSH session after installation to access the three tools.
@@ -106,7 +110,7 @@ Task and test claims have separate evidence statuses: `verified` (caller supplie
 - **Interrupted writes:** both outputs are staged under an exclusive `.dsh-handoff-write.lock` marker; ordinary overwrite failures attempt to restore the originals. Interrupted writes or failed rollback leave the marker to block import. After confirming no exporter is running, inspect hidden `.bak` backups in the same directory, restore or move incomplete outputs, remove the marker and export again. Two files cannot be replaced in one atomic transaction.
 - **Format compatibility:** exports schema 1.2 and reads 1.0/1.1. Older plugins cannot read 1.2; legacy snapshots lack workspace identity, and schema 1.0 dirty snapshots lack content fingerprints. Each handoff file is limited to 1 MiB.
 
-A `current` verdict does not prove correctness, test success or an authenticated source. Cloud sync, native session restoration in other agents and automatic background export are not supported.
+A shared TypeScript core powers native DSH tools, a standalone CLI, and local MCP plus a shared Agent Skill for Codex and Antigravity. All can export, import and verify the same file pair; no chat/account migration.
 
 ## Development and testing
 
@@ -114,10 +118,10 @@ A `current` verdict does not prove correctness, test success or an authenticated
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.1.3.tgz
+npm run check:pack -- ./dsh-handoff-audit-0.2.0.tgz
 ```
 
-CI covers Linux and Windows, Node.js 22.19 and 24, and real DSH Host tests for rc.2 and rc.4. The rc.4 job also tests isolated-profile installation, handoff and removal. See the [usage guide](docs/USAGE.md) for real-host test instructions.
+CI covers Linux, Windows and macOS (ARM64 and Intel), Node.js 22.19 and 24, and real DSH host tests for rc.2 and rc.4, including isolated-profile installation and removal on rc.4. Real Codex CLI 0.180.0 passed direct MCP calls inside App Server sessions on Linux and both macOS architectures. Antigravity 1.6.2 installation and MCP configuration registration passed; authenticated model-selected calls remain unverified, as do Codex model-selected calls and the full live three-platform model handoff. SDK protocol tests do not establish those results. See [test scope](docs/CROSS-AGENT.md) and the [usage guide](docs/USAGE.md).
 
 ## Documentation and support
 

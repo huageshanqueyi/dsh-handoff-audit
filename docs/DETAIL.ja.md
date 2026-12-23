@@ -1,5 +1,7 @@
 # ハンドオフ監査（dsh-handoff-audit）
 
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
 `dsh-handoff-audit` は DSH・Codex・Claude Code 間で開発タスクを引き継ぐためのローカルなハンドオフファイルを生成・検証する DSH プラグインです。次の Agent は元の会話なしで進捗、制約、失敗した方法、次の作業を理解できます。
 
 チャット履歴のエクスポートや、アカウント・Cookie・秘密情報の移行ツールではありません。
@@ -43,7 +45,7 @@ Git リポジトリでない作業ディレクトリでも基本的なハンド�
 ## インストールと使い方
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 デスクトップ版では「プラグイン」からローカルディレクトリまたはパッケージを追加します。詳細な引数表・コマンド構文・JSON 構造は `docs/USAGE.ja.md`、サンプルは `examples/` を参照してください。

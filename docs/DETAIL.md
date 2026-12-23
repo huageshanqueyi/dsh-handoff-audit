@@ -1,5 +1,7 @@
 # Handoff audit (dsh-handoff-audit)
 
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
 `dsh-handoff-audit` lets DSH hand a development task to another AI Agent — or pick one up from Codex / Claude Code — through a standard local handoff file. The next Agent can understand progress, constraints, failed approaches and next steps without access to the original conversation.
 
 It is not a chat export tool and does not migrate accounts, cookies or secrets.
@@ -48,7 +50,7 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 Install the directory or tarball into a DSH profile, for example:
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.1.3.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
 ```
 
 On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.
