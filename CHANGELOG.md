@@ -12,6 +12,15 @@ this project uses [Semantic Versioning](https://semver.org/).
 - Create handoff files, temporary files, writer markers and rollback backups with POSIX mode 0600. Windows uses the directory's inherited ACL; choose a private workspace.
 - Schema 1.3 records `fingerprints.worktreeMode` alongside existing SHA-256 values. Mode-only changes are stale when Git tracks the executable bit; different tracking policies or unknown modes are unverifiable. Read 1.0–1.2; legacy dirty snapshots are unverifiable until re-exported.
 - Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. No real Antigravity model sign-in validation is claimed.
+- Redact URI userinfo across schemes (including database/cache/broker DSNs and percent-encoded credentials) during export and import. Exact legacy pairs containing newly detected credentials remain readable only as redacted, unverifiable context; re-export before sharing. Redaction remains best effort; review before sharing.
+
+### Fixed
+- Report the actual missing sibling `handoff.json` when loading Markdown without its JSON pair.
+- Ignore blank stdio lines; terminate on malformed, unsafe or oversized wire input even if the client keeps stdin open. Close the transport and allow in-progress writes/rollback to settle; diagnostic output stays on stderr.
+- Declare MCP output schemas for the three tools, including their structured error results, without changing the existing response contract.
+
+### Documentation
+- Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. The v0.2.1 fixes require their own verification.
 
 ## [0.2.0] - 2026-12-23
 

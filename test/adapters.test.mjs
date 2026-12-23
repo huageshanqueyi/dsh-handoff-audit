@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -173,6 +173,115 @@ test('raw stdio rejects prototype-polluting JSON before SDK can strip fields', t
 	assert.equal(existsSync(join(dir,'handoff.json')),false);
 	assert.equal({}.polluted,undefined);
 	for (const line of result.stdout.trim().split('\n').filter(Boolean)) assert.equal(JSON.parse(line).jsonrpc,'2.0');
+});
+
+// Do not close the client input before checking exit: the old implementation
+// appeared to work only when spawnSync delivered EOF automatically.
+function rawMcp(dir) {
+	const child = spawn(process.execPath,[sourceBin,'mcp','--workspace',dir],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+	let stdout = '', stderr = '';
+	child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+	child.stdout.on('data', chunk => { stdout += chunk; });
+	child.stderr.on('data', chunk => { stderr += chunk; });
+	child.stdin.on('error', () => {}); // expected if the child rejects the pipe
+	const exited = new Promise((resolve,reject) => {
+		child.once('error',reject);
+		child.once('close',(code,signal)=>resolve({code,signal,stdout,stderr}));
+	});
+	return { child, exited, stdout:()=>stdout, stderr:()=>stderr };
+}
+
+async function boundedExit(proc) {
+	let timer;
+	try {
+		return await Promise.race([proc.exited,new Promise((_,reject)=>{
+			timer=setTimeout(()=>reject(new Error('MCP process did not exit with stdin still open')),5000);
+		})]);
+	} finally { clearTimeout(timer); if(proc.child.exitCode===null)proc.child.kill(); }
+}
+
+test('MCP tolerates blank lines and still serves valid JSON-RPC', { timeout: 15000 }, async t => {
+	const dir=fixture(t), proc=rawMcp(dir);
+	t.after(()=>{if(proc.child.exitCode===null)proc.child.kill();});
+	proc.child.stdin.write('\n \t\r\n'+JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'blank-line-test',version:'1'}}})+'\r\n\n');
+	const deadline=Date.now()+5000;
+	while(!proc.stdout().includes('\n')&&Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20));
+	assert.ok(proc.stdout().includes('\n'),'initialize must receive a response');
+	assert.equal(JSON.parse(proc.stdout().split('\n')[0]).id,1);
+	proc.child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n\n \t\r\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n');
+	const toolsDeadline=Date.now()+5000;
+	while(proc.stdout().trim().split('\n').length<2&&Date.now()<toolsDeadline) await new Promise(resolve=>setTimeout(resolve,20));
+	const result=proc.stdout().trim().split('\n').map(JSON.parse).find(msg=>msg.id===2);
+	assert.equal(result?.result.tools.length,3);
+	assert.equal(proc.stderr(),'');
+	proc.child.stdin.end();
+	assert.equal((await boundedExit(proc)).code,0);
+});
+
+test('MCP fatal malformed, invalid UTF-8, poison and oversized wire frames exit without client EOF', {timeout: 30000}, async t => {
+	const dir=fixture(t);
+	for(const frame of [Buffer.from('{bad json}\n'),Buffer.from([0xff,0x0a]),Buffer.from('{"__proto__":{"polluted":true}}\n'),Buffer.alloc(2*1024*1024+1, 65)]) {
+		const proc=rawMcp(dir);
+		// Intentionally write without calling end(); test real pipe shutdown.
+		proc.child.stdin.write(frame);
+		const result=await boundedExit(proc);
+		assert.equal(result.code,1,JSON.stringify(result));
+		assert.equal(result.signal,null);
+		assert.equal(result.stdout,'');
+		assert.equal(result.stderr,'handoff-audit: MCP protocol error\n');
+	}
+	assert.equal(existsSync(join(dir,'HANDOFF.md')),false);
+});
+
+test('published CLI/MCP mask DSNs in exports and untrusted imported data; missing JSON names actual companion', async t=>{
+	const dir=fixture(t);
+	const secrets=['SyntheticDbPass123','SyntheticRedisPass456','SyntheticMongoPass789'];
+	const dsns=[`postgres://admin:${secrets[0]}@db.example.invalid:5432/prod`,`redis://:${secrets[1]}@cache.example.invalid:6379/0`,`mongodb+srv://app:${secrets[2]}@cluster.example.invalid/mydb`];
+	const args=baseExportArgs({projectGoal:dsns[0],completed:[{summary:'DSN evidence',evidence:[dsns[1]]}],tests:[{command:dsns[2],result:'unknown'}]});
+	const assertMasked=value=>{for(const secret of secrets)assert.equal(JSON.stringify(value).includes(secret),false);};
+	assert.equal(cli(dir,'export',args).data.redactionApplied,true);
+	for(const name of ['HANDOFF.md','handoff.json'])assertMasked(readFileSync(join(dir,'handoff',name),'utf8'));
+	await withMcp(dir,'dsn-regression',async call=>{
+		assert.equal((await call('export',{...args,overwrite:true})).redactionApplied,true);
+		assertMasked(await call('import',path));
+		assert.equal((await call('verify',path)).verdict,'current');
+		const original=JSON.parse(readFileSync(join(dir,path.filePath),'utf8'));
+		original.project.goal.text=dsns[0];
+		original.completed[0].evidence=[dsns[1]];
+		original.tests[0].command=dsns[2];
+		mkdirSync(join(dir,'legacy'));
+		writeFileSync(join(dir,'legacy','handoff.json'),JSON.stringify(original));
+		const imported=await call('import',{filePath:'legacy/handoff.json'});
+		assert.equal(imported.untrusted,true);
+		assertMasked(imported);
+		assert.match(imported.context,/&#91;REDACTED&#93;/);
+		rmSync(join(dir,path.filePath));
+		const missing=await call('import',{filePath:'handoff/HANDOFF.md'},true);
+		assert.equal(missing.code,'HANDOFF_JSON_MISSING');
+		assert.ok(missing.message.endsWith('未找到 handoff/handoff.json。'));
+	});
+});
+
+test('matching legacy 1.2 pair with previously missed DSN is readable but unverifiable; tampering still rejected', async t=>{
+	const dir=fixture(t), {renderPairedMarkdown}=await import('../lib/pair.js');
+	await exportHandoff(dir,baseExportArgs());
+	const original=JSON.parse(readFileSync(join(dir,path.filePath),'utf8'));
+	original.schemaVersion='1.2';
+	for(const file of original.git.files)delete file.fingerprints.worktreeMode;
+	const secret='SyntheticLegacyDbPass638';
+	original.project.goal.text=`postgres://user:${secret}@db.example.invalid/test`;
+	const raw=renderPairedMarkdown(original);
+	writeFileSync(join(dir,path.filePath),JSON.stringify(original));
+	writeFileSync(join(dir,'handoff','HANDOFF.md'),raw);
+	await withMcp(dir,'legacy-dsn-regression',async call=>{
+		const imported=await call('import',path);
+		assert.equal(imported.untrusted,true);
+		assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.equal((await call('verify',path)).verdict,'unverifiable');
+		assert.equal(readFileSync(join(dir,'handoff','HANDOFF.md'),'utf8'),raw);
+		writeFileSync(join(dir,'handoff','HANDOFF.md'),raw.replace(secret,'DifferentSyntheticPassword'));
+		assert.equal((await call('import',path,true)).code,'HANDOFF_PAIR_MISMATCH');
+	});
 });
 
 test('published adapters reject hardlinked JSON/Markdown and redact malformed JSON errors', async t => {

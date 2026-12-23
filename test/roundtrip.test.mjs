@@ -139,7 +139,7 @@ test('从 HANDOFF.md 导入会定位同目录 handoff.json；支持 CRLF/BOM 与
 		rmSync(join(dir, onlyMarkdownDir, 'handoff.json'));
 		await assert.rejects(
 			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/HANDOFF.md` }),
-			(error) => error && error.code === 'HANDOFF_JSON_MISSING',
+			(error) => error && error.code === 'HANDOFF_JSON_MISSING' && error.message.endsWith(`未找到 ${onlyMarkdownDir}/handoff.json。`),
 		);
 		await assert.rejects(
 			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/handoff.json` }),

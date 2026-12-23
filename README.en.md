@@ -110,7 +110,7 @@ Task and test claims have separate evidence statuses: `verified` (caller supplie
 - **Local operation:** the plugin does not upload handoff files, initiate network requests or export raw conversation history, full source code or Git diffs.
 - **Untrusted inputs:** import only parses data and never executes embedded commands; verification does not modify or restore workspace files.
 - **Path and overwrite protection:** confines file access to the workspace, rejects traversal and unsafe symlinks, and does not overwrite existing handoffs by default.
-- **Credential protection:** skips content at known sensitive paths and performs best-effort redaction of common tokens, passwords, cookies, keys and sensitive URLs. Review files manually before sharing.
+- **Credential protection:** skips content at known sensitive paths and performs best-effort redaction of common tokens, passwords, cookies, keys and URI credentials, including database and cache DSNs. Review files manually before sharing.
 - **Verification scope:** only Git-reported changed files are considered; regular-file fingerprints have a 16 MiB per-file and 128 MiB total budget. Oversized or unsafe files cannot be fully verified, and line-ending differences can change fingerprints.
 - **Git isolation:** status and index inspection use temporary minimal configuration without executable filters, fsmonitor, hooks or network protocols. The effective global ignore file (`core.excludesFile` or default XDG ignore) is copied as bounded inert bytes, never executable configuration. Unreadable, special, relative or oversized (>8 MiB) ignore rules, custom filters, includes, unsupported index or submodule states fail closed as `unverified` / `unverifiable` rather than running repository commands.
 - **Workspace scope:** only changed paths and index fingerprints within the current workspace are collected. Verification skips out-of-scope paths in legacy records without displaying their names; HEAD and branch remain repository-wide. Schema 1.2 records `git.workspacePath` (repository-relative, `.` at the root); different sibling directories cannot match. Legacy or masked missing scope yields `unverifiable`. No device-specific absolute path is stored.
@@ -131,6 +131,8 @@ npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 CI covers Linux, Windows and macOS (ARM64 and Intel), Node.js 22.19 and 24, and real DSH host tests for rc.2 and rc.4, including isolated-profile installation and removal on rc.4. Real Codex CLI 0.180.0 passed direct MCP calls inside App Server sessions on Linux and both macOS architectures. Antigravity 1.6.2 installation and MCP configuration registration passed; authenticated model-selected calls remain unverified, as do Codex model-selected calls and the full live three-platform model handoff. SDK protocol tests do not establish those results. See [test scope](docs/CROSS-AGENT.md) and the [usage guide](docs/USAGE.md).
+
+An independent Antigravity Remote Agent Linux run verified the published v0.2.0 CLI, stdio MCP protocol and cross-adapter handoff (37 standard checks passed). The session could not dynamically load container-local stdio MCP; 11 native-host steps were blocked, not passed. Findings are addressed in the unreleased v0.2.1 fixes and regression tests; this is not authenticated model-selected MCP validation.
 
 ## Documentation and support
 

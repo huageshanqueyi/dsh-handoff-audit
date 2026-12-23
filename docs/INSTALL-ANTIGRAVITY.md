@@ -1,6 +1,6 @@
 # Google Antigravity（反重力）安装指南 / Antigravity installation
 
-使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主；远程 Agent 必须在远程机器上安装服务并另行设置其项目路径。
+使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主。手机或 Web 的 Google Remote Agent 云端会话与连接本机的 Remote Control 不同：本地 stdio 插件不会自动带入云端会话。在 2026-12-23 的真实 Remote Agent Linux 环境中，容器内新写入的 MCP 配置未被当前会话动态发现；CLI fallback 和独立 SDK stdio 调用通过，但原生模型 MCP 调用仍待本机验证。不要为了云端调用而开放未经授权的网络服务或扩大工作区。
 
 v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、npm pack，再将安装命令中的 npm 包名替换为生成的 v0.2.1 本地 tgz。三个宿主均需升级后才能读取 Schema 1.3。
 
@@ -36,4 +36,4 @@ Windows JSON 使用正斜杠或双反斜杠。Linux/macOS 用 `command -v node` 
 
 If connection fails, check executable/script paths, workspace trust and permissions, rather than widening the root. Remove only the entry you created (CLI: `agy mcp remove handoff_audit_project`) and the copied skill to uninstall. This server has no telemetry or uploads; Antigravity itself may send tool results to its model according to host settings. Review the data before supplying a handoff.
 
-Official references: [Antigravity MCP](https://antigravity.google/docs/mcp/), [Antigravity Skills](https://antigravity.google/docs/skills/). Antigravity actual host has not been exercised in our current environment; official configuration and actual SDK stdio integration are distinct from real UI/agent validation.
+Official references: [Antigravity MCP](https://antigravity.google/docs/mcp/), [Antigravity Skills](https://antigravity.google/docs/skills/), [Remote Agents](https://antigravity.google/docs/remote-agents/), [Plugins](https://antigravity.google/docs/plugins/). The independent Remote Agent test of v0.2.0 validated the CLI fallback and standalone SDK protocol, not native tool selection by the model. For authenticated local host calls, use the IDE, App or local CLI and verify the actual tool call; see [test scope](CROSS-AGENT.md).

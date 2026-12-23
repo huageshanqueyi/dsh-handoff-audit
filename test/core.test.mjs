@@ -55,6 +55,24 @@ test('sanitizeText 归一化 CRLF、BOM、ANSI 与不可见控制字符', () => 
 	assert.equal(cleaned, '第一行\n第二行\n第三行隐藏');
 });
 
+test('redactSecrets masks URI/DSN userinfo and secret parameters across schemes', () => {
+	const cases = [
+		['postgres://admin:SyntheticDbPass123@db.example.invalid:5432/prod', 'postgres://[REDACTED]@db.example.invalid:5432/prod'],
+		['redis://:SyntheticRedisPass456@cache.example.invalid:6379/0', 'redis://[REDACTED]@cache.example.invalid:6379/0'],
+		['mongodb+srv://app:SyntheticMongoPass789@cluster.example.invalid/mydb', 'mongodb+srv://[REDACTED]@cluster.example.invalid/mydb'],
+		['MYSQL://user:p%40ss%2Fword@db.example.invalid/db?password=querySecret&mode=read', 'MYSQL://[REDACTED]@db.example.invalid/db?password=[REDACTED]&mode=read'],
+		['amqps://user:p@ss@broker.example.invalid/vhost', 'amqps://[REDACTED]@broker.example.invalid/vhost'],
+		['sftp://user@files.example.invalid/path', 'sftp://[REDACTED]@files.example.invalid/path'],
+		['https://host.example.invalid/a@b?email=user@example.invalid', 'https://host.example.invalid/a@b?email=user@example.invalid'],
+		['redis://cache.example.invalid/0', 'redis://cache.example.invalid/0'],
+		['custom+scheme.1://name:secret@host.example.invalid#token=secretFragment', 'custom+scheme.1://[REDACTED]@host.example.invalid#token=[REDACTED]'],
+	];
+	for (const [input, expected] of cases) {
+		assert.equal(redactSecrets(input), expected);
+		assert.equal(redactSecrets(expected), expected);
+	}
+});
+
 test('normalizeExportArgs 校验诚实状态与未知字段', () => {
 	const normalized = normalizeExportArgs(baseExportArgs());
 	assert.equal(normalized.projectGoal, '完成跨 Agent 交接插件并通过测试');

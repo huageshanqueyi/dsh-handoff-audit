@@ -1,7 +1,7 @@
 /** Locate, read and strictly validate a handoff.json selected by the user. */
 import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, posix } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { HandoffError } from './errors.js';
 import { childPath, resolveExisting, type WorkspaceRoot } from './paths.js';
@@ -118,6 +118,7 @@ export async function loadHandoff(
 	} else if (basename(selected.absolute).toLowerCase().endsWith('.md')) {
 		await assertPairNotWriting(dirname(selected.absolute));
 		const sibling = childPath(dirname(selected.absolute), 'handoff.json');
+		const siblingRelative = posix.join(posix.dirname(selected.relative), 'handoff.json');
 		try {
 			const resolved = await resolveExisting(root.absolute, sibling, 'filePath', { allowDirectory: false });
 			jsonRelative = resolved.relative;
@@ -125,7 +126,7 @@ export async function loadHandoff(
 			if (error instanceof HandoffError && (error.code === 'PATH_NOT_FOUND' || error.code === 'PATH_IS_DIRECTORY')) {
 				throw new HandoffError(
 					'HANDOFF_JSON_MISSING',
-					`${selected.relative} 需要同目录的 handoff.json 才能安全导入；未找到 ${jsonRelative}。`,
+					`${selected.relative} 需要同目录的 handoff.json 才能安全导入；未找到 ${siblingRelative}。`,
 				);
 			}
 			throw error;
@@ -153,10 +154,11 @@ export async function loadHandoff(
 			if (sensitivePath(md.relative)) throw new HandoffError('INVALID_HANDOFF_PATH', '不能读取凭据型 Markdown 文件。');
 			companionPath = md.relative;
 			const markdown = await readBoundedUtf8(md.absolute, md.relative, options.signal);
-			const result = checkPair(markdown, parsed, validated.document);
+			const result = checkPair(markdown, parsed, validated.document, validated.redactedDuringImport);
 			if (result === 'mismatch') throw new HandoffError('HANDOFF_PAIR_MISMATCH', 'HANDOFF.md 与所选 JSON 内容不匹配；请重新导出完整文件对。');
 			if (result === 'legacy_mismatch') { pairUncertain = true; pairWarnings.push('旧版或无配对标记的 HANDOFF.md 与 JSON 渲染结果不一致，不能确认两者配对；仅使用 JSON 数据，请先人工核对或重新导出。'); }
 			if (result === 'legacy') { pairUncertain = true; pairWarnings.push('交接没有配对完整性标记，已按兼容模式读取；请重新导出以启用校验。'); }
+			if (result === 'legacy_redacted') { pairUncertain = true; pairWarnings.push('旧版交接文件包含现行规则需脱敏的内容；仅返回脱敏后的 JSON 上下文。原始文件未修改，请检查并重新导出安全文件对。'); }
 		} catch (error) {
 			if (!markdownSelected && error instanceof HandoffError && error.code === 'PATH_NOT_FOUND') {
 				pairUncertain = true;
