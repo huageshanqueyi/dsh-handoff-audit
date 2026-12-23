@@ -81,9 +81,9 @@ async function assertPairNotWriting(directory: string): Promise<void> {
 	}
 }
 
-function parseJson(text: string, display: string): unknown {
+function parseJson(text: string): unknown {
 	const withoutBom = text.replace(/^\uFEFF/, '');
-	if (withoutBom.trim().length === 0) throw new HandoffError('INVALID_JSON', `交接文件为空：${display}`);
+	if (withoutBom.trim().length === 0) throw new HandoffError('INVALID_JSON', '交接文件为空，无法解析 JSON。');
 	try {
 		return JSON.parse(withoutBom) as unknown;
 	} catch {
@@ -141,7 +141,7 @@ export async function loadHandoff(
 	await assertPairNotWriting(directory);
 	const text = await readBoundedUtf8(source.absolute, source.relative, options.signal);
 	options.signal?.throwIfAborted();
-	const parsed = parseJson(text, source.relative);
+	const parsed = parseJson(text);
 	const validated = validateHandoffDocument(parsed);
 	const pairWarnings: string[] = [];
 	let pairUncertain = false;

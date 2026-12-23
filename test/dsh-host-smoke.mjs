@@ -154,6 +154,41 @@ try {
 	assert.equal(verifyCommand?.result.kind, 'success', verifyCommand?.result.text);
 	assert.match(verifyCommand.result.text, /交接核验报告/);
 
+	// Regression in the real native tool registry and real slash-command
+	// service. Never trust a host to redact our exceptions after returning.
+	const token='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', opaque='PrivateUnrecognisedFieldName';
+	const safe=value=>{const text=JSON.stringify(value);for(const fragment of [token,token.slice(0,10),opaque,opaque.slice(0,10)])assert.equal(text.includes(fragment),false);};
+	const securityJson=join(workspace,'handoff','handoff.json');
+	const legit=readFileSync(securityJson,'utf8');
+	try {
+		for(const key of [token,opaque,'__proto__','constructor']){
+			const bad=JSON.parse(legit);Object.defineProperty(bad.project.goal,key,{value:'x',enumerable:true});
+			writeFileSync(securityJson,JSON.stringify(bad));
+			for(const op of ['import','verify']){
+				const failure=await callTool(ctx,'handoff_'+op,{filePath:'handoff'});
+				assert.equal(failure.isError,true);assert.match(textOf(failure),/INVALID_HANDOFF|project\.goal/);safe(failure);
+				const command=await ctx.commands.execute(fakeAgent,'/handoff-'+op+' handoff',[],AbortSignal.timeout(30_000));
+				assert.equal(command?.result.kind,'error');assert.match(command.result.text,/INVALID_HANDOFF/);safe(command.result);
+			}
+		}
+		for(const fragment of [token,opaque]){
+			writeFileSync(securityJson,fragment);
+			for(const op of ['import','verify']){
+				const failure=await callTool(ctx,'handoff_'+op,{filePath:'handoff'});
+				assert.equal(failure.isError,true);assert.match(textOf(failure),/INVALID_JSON/);safe(failure);
+				const command=await ctx.commands.execute(fakeAgent,'/handoff-'+op+' handoff',[],AbortSignal.timeout(30_000));
+				assert.equal(command?.result.kind,'error');assert.match(command.result.text,/INVALID_JSON/);safe(command.result);
+			}
+			const broken=await ctx.commands.execute(fakeAgent,'/handoff-export '+fragment,[],AbortSignal.timeout(30_000));
+			assert.equal(broken?.result.kind,'error');assert.match(broken.result.text,/INVALID_JSON/);safe(broken.result);
+			const extra=await ctx.commands.execute(fakeAgent,'/handoff-export '+JSON.stringify({projectGoal:'test',[fragment]:true}),[],AbortSignal.timeout(30_000));
+			const toolExtra=await callTool(ctx,'handoff_export',{projectGoal:'test',[fragment]:true});
+			assert.equal(toolExtra.isError,true);safe(toolExtra);
+			assert.equal(extra?.result.kind,'error');assert.match(extra.result.text,/INVALID_ARGUMENT/);safe(extra.result);
+		}
+	} finally {writeFileSync(securityJson,legit);}
+	console.log('Real DSH tools and slash commands: unknown-field and JSON parse errors do not echo synthetic credentials or raw fragments.');
+
 	// Cross-adapter handoff with the real DSH tool pipeline. The SDK roles
 	// model Codex/Antigravity's local MCP interface, not their authenticated UI.
 	const pair = { filePath: 'handoff/handoff.json' };

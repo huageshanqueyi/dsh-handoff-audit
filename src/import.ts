@@ -10,7 +10,7 @@ function parseImportArgs(raw: unknown): { filePath: string } {
 	}
 	const record = raw as Record<string, unknown>;
 	for (const key of Object.keys(record)) {
-		if (key !== 'filePath') throw new HandoffError('INVALID_ARGUMENT', `参数包含未知字段 "${key}"。`);
+		if (key !== 'filePath') throw new HandoffError('INVALID_ARGUMENT', '参数包含未知字段（只允许 filePath，字段名已隐藏）。');
 	}
 	if (typeof record.filePath !== 'string' || record.filePath.trim().length === 0) {
 		throw new HandoffError('INVALID_ARGUMENT', 'filePath 必须是非空的交接文件路径。');

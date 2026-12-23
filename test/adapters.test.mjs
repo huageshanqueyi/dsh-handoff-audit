@@ -351,3 +351,54 @@ test('worktree executable bit is verified even when Git porcelain status is unch
 	assert.equal(cli(dir,'import',path).status,0);
 	assert.equal(cli(dir,'verify',path).data.verdict,'unverifiable');
 });
+
+test('CLI and real SDK MCP redact quoted userinfo and fail closed on old Schema 1.3 pairs', async t=>{
+	const dir=fixture(t), {renderPairedMarkdown}=await import('../lib/pair.js');
+	const secrets=["Canary'Password","Redis'Fixture%40","Web'Fixture!$&()*+,;=%27"];
+	const uris=[`postgresql://audit:${secrets[0]}@localhost/db`,`redis://:${secrets[1]}@localhost:6379/0`,`https://audit:${secrets[2]}@localhost:443/path`];
+	const args=baseExportArgs({projectGoal:uris[0],completed:[{summary:'fixture',evidence:[uris[1]]}],tests:[{command:uris[2],result:'unknown'}]});
+	const check=value=>{for(const secret of secrets)assert.equal((typeof value==='string'?value:JSON.stringify(value)).includes(secret),false);};
+	const checkFiles=()=>{for(const name of ['handoff.json','HANDOFF.md'])check(readFileSync(join(dir,'handoff',name),'utf8'));};
+	const exported=cli(dir,'export',args);assert.equal(exported.status,0);assert.equal(exported.data.redactionApplied,true);check(exported);checkFiles();
+	check(cli(dir,'import',path));assert.equal(cli(dir,'verify',path).status,0);
+	await withMcp(dir,'quoted-dsn-regression',async call=>{
+		assert.equal((await call('export',{...args,overwrite:true})).redactionApplied,true);checkFiles();
+		check(await call('import',path));assert.equal((await call('verify',path)).verdict,'current');
+		const raw=JSON.parse(readFileSync(join(dir,path.filePath),'utf8'));
+		raw.project.goal.text=uris[0];raw.completed[0].evidence=[uris[1]];raw.tests[0].command=uris[2];raw.security.redactionApplied=false;
+		const md=join(dir,'handoff','HANDOFF.md'), original=renderPairedMarkdown(raw);
+		writeFileSync(join(dir,path.filePath),JSON.stringify(raw));writeFileSync(md,original);
+		check(await call('import',path));check(cli(dir,'import',path));
+		assert.equal((await call('verify',path)).verdict,'unverifiable');
+		assert.equal(cli(dir,'verify',path).status,3);
+		writeFileSync(md,original.replace(secrets[0],"Different'Password"));
+		for(const op of ['import','verify']){
+			const sdk=await call(op,path,true), terminal=cli(dir,op,path);
+			assert.equal(sdk.code,'HANDOFF_PAIR_MISMATCH');assert.equal(terminal.status,1);assert.equal(terminal.data.code,'HANDOFF_PAIR_MISMATCH');check(sdk);check(terminal);
+		}
+	});
+});
+
+test('CLI and real SDK MCP never echo unknown field names or malformed input fragments', async t=>{
+	const dir=fixture(t), token='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', opaque='PrivateUnrecognisedFieldName';
+	const check=(value,code)=>{assert.equal(value.code,code);const text=JSON.stringify(value);assert.equal(text.includes(token),false);assert.equal(text.includes(opaque),false);assert.equal(text.includes(token.slice(0,10)),false);assert.equal(text.includes(opaque.slice(0,10)),false);};
+	await exportHandoff(dir,baseExportArgs());
+	const original=JSON.parse(readFileSync(join(dir,path.filePath),'utf8'));
+	await withMcp(dir,'safe-errors-regression',async call=>{
+		for(const key of [token,opaque]){
+			const args={projectGoal:'ok',[key]:true};
+			const e=cli(dir,'export',args);assert.equal(e.status,1);check(e.data,'INVALID_ARGUMENT');check(await call('export',args,true),'INVALID_ARGUMENT');
+			for(const op of ['import','verify'])check(await call(op,{...path,[key]:true},true),'INVALID_ARGUMENT');
+			writeFileSync(join(dir,path.filePath),JSON.stringify({...original,[key]:true}));
+			for(const op of ['import','verify']){
+				const e=cli(dir,op,path);assert.equal(e.status,1);check(e.data,'INVALID_HANDOFF');check(await call(op,path,true),'INVALID_HANDOFF');
+			}
+		}
+		writeFileSync(join(dir,path.filePath),token);
+		for(const op of ['import','verify']){
+			const e=cli(dir,op,path);assert.equal(e.status,1);check(e.data,'INVALID_JSON');check(await call(op,path,true),'INVALID_JSON');
+		}
+	});
+	const e=spawnSync(process.execPath,[sourceBin,'export','--workspace',dir],{input:token,encoding:'utf8',windowsHide:true});
+	assert.equal(e.status,1);assert.equal(e.stdout,'');check(JSON.parse(e.stderr),'INVALID_JSON');
+});

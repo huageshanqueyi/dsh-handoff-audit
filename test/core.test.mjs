@@ -377,3 +377,119 @@ test('Git 不可核实的 Markdown 用未核实而非否，旧版严格配对仍
 		assert.equal(checkPair(old.replace('是否为 Git 仓库：否','是否为 Git 仓库：是'),doc,doc),'mismatch');
 	} finally {cleanup(dir);}
 });
+
+test('URI authority scanner covers RFC userinfo punctuation, percent escapes, repeated @ and distinct embedded URIs', () => {
+	const cases = [
+		["postgresql://audit:Canary'Password@localhost/db", 'postgresql://[REDACTED]@localhost/db'],
+		["https://audit:Alpha!$&'()*+,;=._~-:%40%2F@[2001:db8::1]:443/path?q=1#section", 'https://[REDACTED]@[2001:db8::1]:443/path?q=1#section'],
+		["rediss://:Redis'Canary%27%40@localhost:6379/0", 'rediss://[REDACTED]@localhost:6379/0'],
+		["amqps://name:Canary'@example@broker.example.invalid/vhost", 'amqps://[REDACTED]@broker.example.invalid/vhost'],
+		["custom+scheme.1://only'user@host.example.invalid", 'custom+scheme.1://[REDACTED]@host.example.invalid'],
+		["'https://one.example.invalid'+'https://audit:Canary'Password@two.example.invalid/a'", "'https://one.example.invalid'+'https://[REDACTED]@two.example.invalid/a'"],
+		['https://host.example.invalid/path?token=https://other.example.invalid/PrivateQueryValue&mode=read', 'https://host.example.invalid/path?token=[REDACTED]&mode=read'],
+		['https://host.example.invalid/path?redirect=https://user:Canary%27Password@other.example.invalid/a', 'https://host.example.invalid/path?redirect=https://[REDACTED]@other.example.invalid/a'],
+		["https://host.example.invalid/a'b@c?email=user@example.invalid#foo@bar", "https://host.example.invalid/a'b@c?email=user@example.invalid#foo@bar"],
+		["'redis://localhost:6379/0'", "'redis://localhost:6379/0'"],
+		['https://example.invalid/path/ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'https://example.invalid/path/[REDACTED TOKEN]'],
+	];
+	for (const [input,expected] of cases) {
+		assert.equal(redactSecrets(input),expected);
+		assert.equal(redactSecrets(expected),expected);
+	}
+});
+
+test('shared core accepts only exact original Schema 1.3 pairs newly redacted, never just the sanitized rendering', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const {renderHandoffMarkdown}=await import('../lib/markdown.js');
+	const dir=makeTempDir('legacy-13-credentials');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		const secret="Canary'Password";
+		const uri='postgresql://audit:'+secret+'@localhost/db';
+		const result=await exportHandoff(dir,baseExportArgs({projectGoal:uri}));
+		assert.equal(result.redactionApplied,true);
+		const json=join(dir,'handoff','handoff.json'), md=join(dir,'handoff','HANDOFF.md');
+		for(const file of [json,md]) assert.equal(readFileSync(file,'utf8').includes(secret),false);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		const raw=JSON.parse(readFileSync(json,'utf8'));raw.project.goal.text=uri;raw.security.redactionApplied=false;
+		const originalMarkdown=renderPairedMarkdown(raw);
+		const originalJson=JSON.stringify(raw);
+		writeFileSync(json,originalJson);writeFileSync(md,originalMarkdown);
+		const imported=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(imported.untrusted,true);
+		assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.equal(imported.warnings.some(x=>x.includes('重新导出')),true);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+		assert.equal(readFileSync(md,'utf8'),originalMarkdown);
+		assert.equal(readFileSync(json,'utf8'),originalJson);
+		// Same original digest but a Markdown body that only matches after
+		// redaction is not a valid historical pair.
+		const marker=originalMarkdown.match(/\n<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		writeFileSync(md,renderHandoffMarkdown(validateHandoffDocument(raw).document)+marker);
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+		writeFileSync(md,originalMarkdown.replace(secret,"Different'Canary"));
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+		writeFileSync(md,originalMarkdown);
+		writeFileSync(json,JSON.stringify({...raw,project:{...raw.project,goal:{...raw.project.goal,text:uri.replace(secret,"Different'Canary")}}}));
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+	} finally {cleanup(dir);}
+});
+
+test('shared core and DSH definitions hide unknown field names, parser excerpts and untrusted host exceptions', async () => {
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {createCommandDefinitions}=await import('../lib/commands.js');
+	const {createToolDefinitions}=await import('../lib/tool-definitions.js');
+	const {publicError}=await import('../lib/errors.js');
+	const dir=makeTempDir('safe-dsh-errors');
+	const token='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', arbitrary='PrivateUnrecognisedFieldName';
+	const assertSafe=value=>{
+		const text=typeof value==='string'?value:JSON.stringify(value);
+		assert.equal(text.includes(token),false);
+		assert.equal(text.includes(arbitrary),false);
+		assert.equal(text.includes(token.slice(0,10)),false);
+		assert.equal(text.includes(arbitrary.slice(0,10)),false);
+	};
+	const signal=new AbortController().signal, agent={};
+	const ctx={get:name=>name==='workingDirectory'?{ensure:async()=>dir}:undefined};
+	const tools=new Map(createToolDefinitions(ctx).map(x=>[x.name,x]));
+	const cmds=new Map(createCommandDefinitions(ctx).map(x=>[x.name,x]));
+	const rejectSafe=(code,location)=>e=>{assert.equal(e.code,code);assertSafe(e.message);if(location)assert.match(e.message,location);return true;};
+	try {
+		await exportHandoff(dir,baseExportArgs());
+		const json=join(dir,'handoff','handoff.json'), original=JSON.parse(readFileSync(json,'utf8'));
+		for(const key of [token,arbitrary,'__proto__','constructor','prototype']){
+			const bad=JSON.parse(JSON.stringify(original));Object.defineProperty(bad.project.goal,key,{value:'x',enumerable:true});
+			writeFileSync(json,JSON.stringify(bad));
+			for(const [op,fn] of [['import',importHandoff],['verify',verifyHandoff]]){
+				await assert.rejects(()=>fn(dir,{filePath:'handoff'}),rejectSafe('INVALID_HANDOFF',/project\.goal/));
+				await assert.rejects(()=>tools.get('handoff_'+op).execute({filePath:'handoff'},{agent,signal}),rejectSafe('INVALID_HANDOFF',/project\.goal/));
+				const result=await cmds.get('handoff-'+op).handler({agent,signal,rawInput:'handoff'});
+				assert.equal(result.kind,'error');assert.match(result.text,/INVALID_HANDOFF.*|project\.goal/);assertSafe(result.text);
+			}
+			const badArgs=JSON.parse(JSON.stringify({projectGoal:'ok'}));Object.defineProperty(badArgs,key,{value:'x',enumerable:true});
+			await assert.rejects(()=>exportHandoff(dir,badArgs),rejectSafe('INVALID_ARGUMENT',/未知字段/));
+			await assert.rejects(()=>tools.get('handoff_export').execute(badArgs,{agent,signal}),rejectSafe('INVALID_ARGUMENT',/未知字段/));
+			const cmd=await cmds.get('handoff-export').handler({agent,signal,rawInput:JSON.stringify(badArgs)});
+			assert.equal(cmd.kind,'error');assert.match(cmd.text,/INVALID_ARGUMENT/);assertSafe(cmd.text);
+		}
+		for(const rawInput of [token,arbitrary,'"'+token+'"}','{"projectGoal":"ok"}'+arbitrary]){
+			const result=await cmds.get('handoff-export').handler({agent,signal,rawInput});
+			assert.equal(result.kind,'error');assert.match(result.text,/INVALID_JSON/);assertSafe(result.text);
+			writeFileSync(json,rawInput);
+			for(const op of ['import','verify']){
+				await assert.rejects(()=>tools.get('handoff_'+op).execute({filePath:'handoff'},{agent,signal}),rejectSafe('INVALID_JSON'));
+				const result=await cmds.get('handoff-'+op).handler({agent,signal,rawInput:'handoff'});
+				assert.equal(result.kind,'error');assert.match(result.text,/INVALID_JSON/);assertSafe(result.text);
+			}
+		}
+		const brokenCtx={get:name=>name==='workingDirectory'?{ensure:async()=>{throw new Error(arbitrary+' '+token);}}:undefined};
+		for(const tool of createToolDefinitions(brokenCtx)) await assert.rejects(()=>tool.execute({}, {agent,signal}),rejectSafe('OPERATION_FAILED'));
+		for(const cmd of createCommandDefinitions(brokenCtx)){
+			const result=await cmd.handler({agent,signal,rawInput:cmd.name==='handoff-export'?'{"projectGoal":"test"}':'handoff'});
+			assert.equal(result.kind,'error');assert.match(result.text,/OPERATION_FAILED/);assertSafe(result.text);
+		}
+		assertSafe(publicError(new SyntaxError(arbitrary)));
+	} finally {cleanup(dir);}
+});

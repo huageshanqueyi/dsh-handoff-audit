@@ -1,10 +1,6 @@
 export declare const VERSION: string;
 export type Operation = 'export' | 'import' | 'verify';
-export declare function publicError(error: unknown): {
-    ok: false;
-    code: string;
-    message: string;
-};
+export { publicError } from './errors.js';
 export declare class LocalWorkspace {
     readonly directory: string;
     private readonly dev;

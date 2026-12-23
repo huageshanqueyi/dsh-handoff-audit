@@ -6,7 +6,6 @@ import { homedir, tmpdir } from 'node:os';
 import { constants } from 'node:fs';
 import { isWithin } from './paths.js';
 import { ABSENT_INDEX, createWorktreeFingerprinter, indexFingerprints, sensitiveMetadata, sensitivePath } from './fingerprint.js';
-import { sanitizeAndRedact } from './redact.js';
 import { HandoffError } from './errors.js';
 import type { GitFileChange, GitSnapshot } from './types.js';
 
@@ -317,7 +316,7 @@ export async function inspectGit(
 		}
 		throw new HandoffError(
 			'GIT_INSPECTION_FAILED',
-			`无法检查 Git 仓库：${sanitizeAndRedact(stderr.split('\n')[0] ?? '').text || probe.errorCode || `exit ${String(probe.code)}`}`,
+			'无法检查 Git 仓库；请确认本地 Git 可执行文件和工作区状态。',
 		);
 	}
 	if (probe.stdout.trim() !== 'true') {
@@ -326,7 +325,7 @@ export async function inspectGit(
 
 	const top = await runGit(cwd, ['rev-parse', '--show-toplevel']);
 	if (top.code !== 0 || top.stdout.trim().length === 0) {
-		throw new HandoffError('GIT_INSPECTION_FAILED', `无法定位 Git 仓库根目录：${sanitizeAndRedact(top.stderr.trim()).text || 'git rev-parse failed'}`);
+		throw new HandoffError('GIT_INSPECTION_FAILED', '无法定位 Git 仓库根目录；请确认工作区状态。');
 	}
 	const repoRoot = await realpath(resolve(top.stdout.trim()));
 	const workspaceRoot = await realpath(cwd);

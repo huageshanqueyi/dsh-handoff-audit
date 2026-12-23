@@ -12,7 +12,8 @@ this project uses [Semantic Versioning](https://semver.org/).
 - Create handoff files, temporary files, writer markers and rollback backups with POSIX mode 0600. Windows uses the directory's inherited ACL; choose a private workspace.
 - Schema 1.3 records `fingerprints.worktreeMode` alongside existing SHA-256 values. Mode-only changes are stale when Git tracks the executable bit; different tracking policies or unknown modes are unverifiable. Read 1.0–1.2; legacy dirty snapshots are unverifiable until re-exported.
 - Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. Automated tests are not real Antigravity model sign-in validation.
-- Redact URI userinfo across schemes (including database/cache/broker DSNs and percent-encoded credentials) during export and import. Exact legacy pairs containing newly detected credentials remain readable only as redacted, unverifiable context; re-export before sharing. Redaction remains best effort; review before sharing.
+- Parse URI authority boundaries across schemes (including database/cache/broker DSNs); mask whole userinfo with legal apostrophes, other sub-delimiters, percent escapes or repeated @ while preserving hosts. Accept previously exported pairs, including Schema 1.3, with newly detected credentials only after matching original canonical Markdown and raw JSON digest, never merely the redacted rendering; return redacted, unverifiable context and require re-export. Redaction remains best effort; review before sharing.
+- Unify DSH native tool, slash command, CLI and MCP public errors; suppress untrusted unknown field names, raw JSON syntax fragments and unexpected exception text, while preserving stable codes and existing error protocols.
 
 ### Fixed
 - Report the actual missing sibling `handoff.json` when loading Markdown without its JSON pair.
@@ -22,7 +23,7 @@ this project uses [Semantic Versioning](https://semver.org/).
 - Declare MCP output schemas for the three tools, including their structured error results, without changing the existing response contract.
 
 ### Documentation
-- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The fixed commit requires a new real-host run.
+- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The user-supplied retest of commit 386da3c5dfebad611210a9f8b61bbf37b03a980b subsequently passed 23 native MCP calls (current → stale → current, security boundaries and seven synthetic DSNs), with system config retained. Independent CLI/SDK filter checks were not native host calls. The later URI and error-boundary fixes require a fresh native-host run on the new commit.
 - Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. The v0.2.1 fixes require their own verification.
 
 ## [0.2.0] - 2026-12-23

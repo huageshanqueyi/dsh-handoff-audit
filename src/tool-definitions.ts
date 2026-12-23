@@ -1,5 +1,6 @@
 /** DSH tool definitions for handoff_export, handoff_import and handoff_verify. */
 import { exportHandoff, importHandoff, verifyHandoff } from './core.js';
+import { safeToolError } from './errors.js';
 import { renderExportResult, renderImportResult, renderVerifyReport } from './markdown.js';
 import { resolveWorkspaceDirectory, type ContextLike, type ExecutionLike } from './runtime.js';
 
@@ -19,8 +20,12 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 				render: (_args: unknown, value: unknown) => [{ type: 'text', text: renderExportResult(value as never) }],
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
-				const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
-				return exportHandoff(directory, args, { signal });
+				try {
+					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
+					return await exportHandoff(directory, args, { signal });
+				} catch (error) {
+					throw safeToolError(error);
+				}
 			},
 		},
 		{
@@ -33,8 +38,12 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 				render: (_args: unknown, value: unknown) => [{ type: 'text', text: renderImportResult(value as never) }],
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
-				const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
-				return importHandoff(directory, args, { signal });
+				try {
+					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
+					return await importHandoff(directory, args, { signal });
+				} catch (error) {
+					throw safeToolError(error);
+				}
 			},
 		},
 		{
@@ -47,8 +56,12 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 				render: (_args: unknown, value: unknown) => [{ type: 'text', text: renderVerifyReport(value as never) }],
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
-				const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
-				return verifyHandoff(directory, args, { signal });
+				try {
+					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
+					return await verifyHandoff(directory, args, { signal });
+				} catch (error) {
+					throw safeToolError(error);
+				}
 			},
 		},
 	];

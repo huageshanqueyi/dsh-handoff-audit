@@ -30,13 +30,14 @@ export function checkPair(markdown: string, parsed: unknown, document: HandoffDo
 	const match = text.match(/\n<!-- dsh-handoff-pair-v1: ([a-f0-9]{64}) -->\n?$/);
 	if (!match || match[1] !== digest(parsed)) return 'mismatch';
 	const markdownBody = text.slice(0, match.index).trimEnd();
-	if (matchesBody(markdownBody, document)) return 'matched';
+	if (!redactedDuringImport) return matchesBody(markdownBody, document) ? 'matched' : 'mismatch';
 	// A valid older exporter could have included URI credentials that are now
 	// redacted on import. The raw parsed value has already passed strict schema
 	// validation in loadHandoff. Only compare its original rendering in memory,
 	// never return it. Require the exact raw digest AND canonical body; even a
-	// matching old pair is uncertain and should be re-exported after review.
-	if (redactedDuringImport && document.schemaVersion !== '1.3') {
+	// matching old pair (including earlier Schema 1.3 exporters) is uncertain.
+	// Never accept a body matched only after redaction; it would hide tampering.
+	if (redactedDuringImport) {
 		try {
 			if (matchesBody(markdownBody, parsed as HandoffDocument)) return 'legacy_redacted';
 		} catch { /* Raw legacy shape could not be rendered; fail closed. */ }

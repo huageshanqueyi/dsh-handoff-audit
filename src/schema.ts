@@ -58,7 +58,7 @@ function assertKeys(
 ): void {
 	const allowedSet = new Set(allowed);
 	for (const key of Object.keys(value)) {
-		if (!allowedSet.has(key)) invalid(`${field} 包含未知字段 "${key}"。`, code);
+		if (!allowedSet.has(key)) invalid(`${field} 包含未知字段（字段名已隐藏）。`, code);
 	}
 	for (const key of required) {
 		if (!Object.hasOwn(value, key)) invalid(`${field} 缺少必要字段 "${key}"。`, code);

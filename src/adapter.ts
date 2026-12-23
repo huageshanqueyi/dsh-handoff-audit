@@ -3,7 +3,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, parse } from 'node:path';
 import { createRequire } from 'node:module';
-import { exportHandoff, importHandoff, verifyHandoff, HandoffError, sanitizeAndRedact } from './core.js';
+import { exportHandoff, importHandoff, verifyHandoff, HandoffError } from './core.js';
 import { sensitivePath } from './fingerprint.js';
 import { resolveWorkspaceRoot } from './paths.js';
 import { MAX_HANDOFF_BYTES } from './types.js';
@@ -11,12 +11,7 @@ import { MAX_HANDOFF_BYTES } from './types.js';
 export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 export type Operation = 'export' | 'import' | 'verify';
 
-export function publicError(error: unknown): { ok: false; code: string; message: string } {
-	if (error instanceof HandoffError) {
-		return { ok: false, code: error.code, message: sanitizeAndRedact(error.message).text.slice(0, 500) };
-	}
-	return { ok: false, code: 'OPERATION_FAILED', message: 'Operation failed or was cancelled; inspect the local workspace and retry.' };
-}
+export { publicError } from './errors.js';
 
 export class LocalWorkspace {
 	private constructor(readonly directory: string, private readonly dev: bigint, private readonly ino: bigint) {}
