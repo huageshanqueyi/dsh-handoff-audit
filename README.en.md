@@ -26,7 +26,7 @@ A shared TypeScript core powers native DSH tools, a standalone CLI, and local MC
 
 [DSH installation](docs/INSTALL-DSH.md) · [Codex installation](docs/INSTALL-CODEX.md) · [Antigravity installation](docs/INSTALL-ANTIGRAVITY.md) · [Cross-agent walkthrough](docs/CROSS-AGENT.md)
 
-Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 argument JSON via stdin), `handoff-audit import --workspace <absolute-project> --file handoff/handoff.json`, `handoff-audit verify --workspace <absolute-project> --file handoff/handoff.json`. MCP: `handoff-audit mcp --workspace <absolute-project>`. Tool calls cannot change its scope. Install from the tested local tarball, not the unpublished npm version.
+Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 argument JSON via stdin), `handoff-audit import --workspace <absolute-project> --file handoff/handoff.json`, `handoff-audit verify --workspace <absolute-project> --file handoff/handoff.json`. MCP: `handoff-audit mcp --workspace <absolute-project>`. Tool calls cannot change its scope. Install the pinned npm version or the tested GitHub Release tarball.
 
 ## Quick start
 
@@ -40,7 +40,13 @@ Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 arg
 
 ### 2. Installation
 
-v0.1.3 is published on npm; v0.2.0 on GitHub main is not yet published to npm. With DSH installed, clone main, build, pack and install the local package:
+v0.2.0 is available on [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0) and [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0). With DSH installed, pin the version explicitly; an unversioned install may resolve an older package immediately after publication:
+
+```sh
+dsh plugin --profile web add dsh-handoff-audit@0.2.0
+```
+
+For the standalone CLI, use `npm install -g dsh-handoff-audit@0.2.0`. Alternatively, download the Release tarball, or clone main, build, pack and install the local package:
 
 ```sh
 git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git

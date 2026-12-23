@@ -40,7 +40,13 @@ CLI: `handoff-audit export --workspace <絶対パス>`（標準入力の UTF-8 J
 
 ### 2. インストール
 
-v0.1.3 は npm で公開済みです。GitHub main の v0.2.0 は npm で未公開です。DSH のインストール後、main ブランチからパッケージを生成し、ローカルから追加します。
+v0.2.0 は [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0) と [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0) で公開済みです。DSH に追加する際は、公開直後に旧版が選択される場合があるため、バージョンを明示してください。
+
+```sh
+dsh plugin --profile web add dsh-handoff-audit@0.2.0
+```
+
+独立 CLI は `npm install -g dsh-handoff-audit@0.2.0` でインストールできます。Release の tgz をダウンロードするか、以下のように main ブランチからローカルパッケージを生成することも可能です。
 
 ```sh
 git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git

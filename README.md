@@ -40,7 +40,13 @@ CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录�
 
 ### 2. 安装
 
-v0.1.3 已发布至 npm；GitHub main 中的 v0.2.0 尚未发布至 npm。请从 main 构建并安装本地包（DSH 安装需要 DSH 宿主）：
+v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.0) 与 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.0)。DSH 用户可明确指定版本安装（新版本刚发布时，DSH 的无版本号安装可能仍选择旧版本）：
+
+```sh
+dsh plugin --profile web add dsh-handoff-audit@0.2.0
+```
+
+独立 CLI 可使用 `npm install -g dsh-handoff-audit@0.2.0`。也可下载 Release 中的 `.tgz`，或从 main 构建本地包：
 
 ```sh
 git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
