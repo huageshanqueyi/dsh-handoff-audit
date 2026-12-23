@@ -26,6 +26,8 @@ jobs:
             node: '24.x'
           - os: macos-latest
             node: '24.x'
+          - os: macos-26-intel
+            node: '24.x'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +54,7 @@ jobs:
           node scripts/check-pack.mjs "$tgz"
           npm run test:packed -- "$tgz"
       - name: Real Codex App Server thread (Linux/macOS)
-        if: matrix.os == 'macos-latest' || (matrix.os == 'ubuntu-latest' && matrix.node == '24.x')
+        if: startsWith(matrix.os, 'macos-') || (matrix.os == 'ubuntu-latest' && matrix.node == '24.x')
         shell: bash
         run: |
           set -euo pipefail
