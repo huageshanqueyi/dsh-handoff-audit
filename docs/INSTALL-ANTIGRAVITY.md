@@ -1,12 +1,12 @@
 # Google Antigravity（反重力）安装指南 / Antigravity installation
 
-使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主。手机或 Web 的 Google Remote Agent 云端会话与连接本机的 Remote Control 不同：本地 stdio 插件不会自动带入云端会话。在 2026-12-23 的真实 Remote Agent Linux 环境中，容器内新写入的 MCP 配置未被当前会话动态发现；CLI fallback 和独立 SDK stdio 调用通过，但原生模型 MCP 调用仍待本机验证。不要为了云端调用而开放未经授权的网络服务或扩大工作区。
+使用 Antigravity 官方本地 stdio MCP 配置与同一份 Agent Skill，无需另一个 npm 包。此项目未在 Antigravity Marketplace 上架。Node.js 与 Git 要求同 Codex，适用于本地可访问目标项目的宿主。手机或 Web 的 Google Remote Agent 云端会话与连接本机的 Remote Control 不同：本地 stdio 插件不会自动带入云端会话。在 2026-12-23 的真实 Remote Agent Linux 环境中，容器内新写入的 MCP 配置未被当前会话动态发现；CLI fallback 和独立 SDK stdio 调用通过，但该云端会话的原生模型 MCP 调用未验证；Windows 本机原生 MCP 已通过用户提供的独立验收记录。不要为了云端调用而开放未经授权的网络服务或扩大工作区。
 
-v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、npm pack，再将安装命令中的 npm 包名替换为生成的 v0.2.1 本地 tgz。三个宿主均需升级后才能读取 Schema 1.3。
+v0.2.1 已正式发布；使用固定 npm 版本或下载 [GitHub Release 安装包](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1)。三个宿主均需升级后才能读取 Schema 1.3。
 
 ## 1. 安装本地包
 
-按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 使用 PowerShell 7 或 POSIX shell 执行 npm install、设置 tool/workspace/entry/node、验证版本的步骤即可（无需运行 Codex 命令）。v0.2.0 已发布至 npm 与 GitHub Release；请使用固定版本 `dsh-handoff-audit@0.2.0` 或下载对应 Release tgz。真实 CLI 已验证安装和 MCP 配置注册。用户提供的 Windows 2.42.0 已登录模型验收日志（修复前 76dbdae）确认三个原生工具和 21 次调用；Git 核验未通过，在固定提交 386da3c5dfebad611210a9f8b61bbf37b03a980b 的用户提供复验日志中，已登录模型完成 23 次原生 MCP 调用及 current → stale → current，MinGit 系统配置保持不变。此次后续 URI/错误边界修复仍须以新提交和实际打包产物重新验收。
+按 [Codex 安装指南第 1 节](INSTALL-CODEX.md) 安装 `dsh-handoff-audit@0.2.1`，并设置 tool/workspace/entry/node（无需运行 Codex 命令）。用户提供的 Windows Antigravity 2.42.0、Node 26.13.0、MinGit 2.56.1.windows.2 验收记录在最终获批提交 `0bb952a` 重新打包安装后完成 12 次模型原生 MCP 调用（export 3、import 4、verify 5）。覆盖敏感参数、正常参数、历史配对以及基本 current 核验。此前提交的 current → stale → current 与 LFS/金丝雀检查见 [跨平台测试范围](CROSS-AGENT.md)，不可将旧提交调用次数计入最终版本。
 
 ## 2. 注册 MCP
 
@@ -28,7 +28,7 @@ v0.2.1 尚未发布；如测试该修复分支，请先在仓库执行 npm ci、
 }
 ```
 
-Windows JSON 使用正斜杠或双反斜杠。Linux/macOS 用 `command -v node` 的绝对路径以及已安装脚本和项目路径。不用 npx（防止运行时下载）或 remote serverUrl。保存并重载/重启服务器；保持工具审批开启。CLI 可用 `agy mcp list` 检查。配置里没有 OAuth/密钥，也不存在 HTTP 端口。
+Windows JSON 使用正斜杠或双反斜杠。请用实际 Node 路径（PowerShell：`(Get-Command node).Source`）和实际项目根路径替换示例；不要将整个盘符或混合工作区设为 MCP 根目录。Linux/macOS 用 `command -v node` 的绝对路径以及已安装脚本和项目路径。不用 npx（防止运行时下载）或 remote serverUrl。保存并重载/重启服务器；保持工具审批开启。CLI 可用 `agy mcp list` 检查。配置里没有 OAuth/密钥，也不存在 HTTP 端口。
 
 ## 3. 安装 Skill / 双向交接
 
@@ -40,6 +40,6 @@ Official references: [Antigravity MCP](https://antigravity.google/docs/mcp/), [A
 
 ## Windows MinGit / Git for Windows 核验注意事项
 
-Windows 2.42.0 真实宿主验收（Node 26.13.0、MinGit 2.56.1.windows.2）的用户提供日志显示，系统配置默认的四项 LFS 声明及两个 include.path 被旧修复提交 76dbdae 拒绝。普通仓库不使用 LFS 时，本分支无需关闭系统配置；仅以只读配置发现解析系统无条件 include，在隔离配置中检查当前范围的索引与工作树属性（以及原生系统/全局属性数据），不加载 LFS 命令。有效忽略规则仍被保留。实际启用过滤器、无法确认属性或不支持的配置仍返回 unverifiable。
+Windows 2.42.0 真实宿主验收（Node 26.13.0、MinGit 2.56.1.windows.2）的用户提供日志显示，系统配置默认的四项 LFS 声明及两个 include.path 被旧修复提交 76dbdae 拒绝。普通仓库不使用 LFS 时，本版本无需关闭系统配置；仅以只读配置发现解析系统无条件 include，在隔离配置中检查当前范围的索引与工作树属性（以及原生系统/全局属性数据），不加载 LFS 命令。有效忽略规则仍被保留。实际启用过滤器、无法确认属性或不支持的配置仍返回 unverifiable。
 
-不要把 GIT_CONFIG_NOSYSTEM=1 加入常规 MCP 配置来绕过检查，也不要删除系统 Git/LFS 配置。复验应使用本分支的实际打包产物、原有 MinGit 配置和已登录的 Antigravity 原生工具，验证 current → 修改普通源文件 → stale → overwrite 导出 → current；重复配对、路径、脱敏和过滤器防护测试；加入含单引号、百分号编码等 userinfo 的虚构 HTTPS/DSN，以及未知字段名和损坏 JSON 的安全错误测试。模型真实调用与 SDK 测试必须分开记录。
+不要把 GIT_CONFIG_NOSYSTEM=1 加入常规 MCP 配置来绕过检查，也不要删除系统 Git/LFS 配置。复验应使用v0.2.1 的实际打包产物、原有 MinGit 配置和已登录的 Antigravity 原生工具，验证 current → 修改普通源文件 → stale → overwrite 导出 → current；重复配对、路径、脱敏和过滤器防护测试；加入含单引号、百分号编码等 userinfo 的虚构 HTTPS/DSN，以及未知字段名和损坏 JSON 的安全错误测试。模型真实调用与 SDK 测试必须分开记录。
