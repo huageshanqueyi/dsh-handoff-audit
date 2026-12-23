@@ -8,14 +8,14 @@ v0.2.0 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.
 dsh plugin --profile web add dsh-handoff-audit@0.2.0
 ```
 
-也可下载 Release 安装包，或从 main 构建真实包（Windows PowerShell、Linux/macOS 终端通用）：
+也可下载 Release 安装包，或从尚未发布的安全更新分支构建真实包（Windows PowerShell、Linux/macOS 终端通用）：
 
 ```sh
-git clone --branch main https://github.com/huageshanqueyi/dsh-handoff-audit.git
+git clone --branch fix/security-hardening-021 https://github.com/huageshanqueyi/dsh-handoff-audit.git
 cd dsh-handoff-audit
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 将 `web` 替换为自己的 profile。已安装旧版的用户先确认当前 profile，备份必要的设置，再安装本地新版包；不需要改变工具名、指令或交接目录。DSH 桌面版也可在插件页添加生成的 tgz。重新开启会话，确认三个工具已注册。不要同时启用同名插件的多个版本。

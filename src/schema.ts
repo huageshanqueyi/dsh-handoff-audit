@@ -1,7 +1,7 @@
 /** Argument normalisation, handoff document construction and strict validation. */
 import { HandoffError } from './errors.js';
 import { sanitizeAndRedact, sanitizeText } from './redact.js';
-import { sensitiveMetadata } from './fingerprint.js';
+import { ABSENT_WORKTREE, sensitiveMetadata } from './fingerprint.js';
 import {
 	HANDOFF_KIND,
 	SCHEMA_VERSION,
@@ -15,6 +15,7 @@ import {
 	type TestResult,
 	type Verification,
 	type SchemaVersion,
+	type WorktreeMode,
 } from './types.js';
 
 const VERIFICATION_VALUES: readonly Verification[] = ['verified', 'stated', 'unverified'];
@@ -57,7 +58,7 @@ function assertKeys(
 ): void {
 	const allowedSet = new Set(allowed);
 	for (const key of Object.keys(value)) {
-		if (!allowedSet.has(key)) invalid(`${field} 包含未知字段 "${key}"。`, code);
+		if (!allowedSet.has(key)) invalid(`${field} 包含未知字段（字段名已隐藏）。`, code);
 	}
 	for (const key of required) {
 		if (!Object.hasOwn(value, key)) invalid(`${field} 缺少必要字段 "${key}"。`, code);
@@ -406,12 +407,18 @@ function validateGitFiles(value: unknown, field: string, track: RedactionTracker
 		}
 		if (version !== '1.0') {
 			const fingerprints = requireRecord(record.fingerprints, `${itemField}.fingerprints`, code);
-			assertKeys(fingerprints, `${itemField}.fingerprints`, ['index', 'worktree'], ['index', 'worktree'], code);
+			assertKeys(fingerprints, `${itemField}.fingerprints`, ['index', 'worktree', ...(version === '1.3' ? ['worktreeMode'] : [])], ['index', 'worktree', ...(version === '1.3' ? ['worktreeMode'] : [])], code);
 			const validHash = (value: unknown): value is string | null =>
 				value === null || (typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
 			if (!validHash(fingerprints.index) || !validHash(fingerprints.worktree)) invalid('文件指纹必须是 SHA-256 十六进制字符串或 null。', code);
 			const masked = pathMasked || (typeof record.originalPath === 'string' && sensitiveMetadata(record.originalPath));
 			change.fingerprints = masked ? { index: null, worktree: null } : { index: fingerprints.index, worktree: fingerprints.worktree };
+			if (version === '1.3') {
+				const mode = fingerprints.worktreeMode;
+				if (mode !== null && mode !== 'executable' && mode !== 'non-executable' && mode !== 'not-tracked' && mode !== 'absent') invalid('无效的工作区可执行位。', code);
+				if ((fingerprints.worktree === null && mode !== null) || (mode === 'absent') !== (fingerprints.worktree === ABSENT_WORKTREE)) invalid('工作区可执行位与内容指纹不一致。', code);
+				change.fingerprints.worktreeMode = masked ? null : mode as WorktreeMode;
+			}
 		}
 		return change;
 	});
@@ -419,7 +426,7 @@ function validateGitFiles(value: unknown, field: string, track: RedactionTracker
 
 function validateGitSnapshot(value: unknown, track: RedactionTracker, code: string, version: SchemaVersion): GitSnapshot {
 	const git = requireRecord(value, 'git', code);
-	assertKeys(git, 'git', ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version !== '1.0' ? ['metadataRedacted'] : []), ...(version === '1.2' ? ['workspacePath'] : [])], ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version !== '1.0' ? ['metadataRedacted'] : []), ...(version === '1.2' ? ['workspacePath'] : [])], code);
+	assertKeys(git, 'git', ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version !== '1.0' ? ['metadataRedacted'] : []), ...((version === '1.2' || version === '1.3') ? ['workspacePath'] : [])], ['verification', 'isRepository', 'branch', 'commit', 'shortCommit', 'detached', 'dirty', 'files', 'reason', ...(version !== '1.0' ? ['metadataRedacted'] : []), ...((version === '1.2' || version === '1.3') ? ['workspacePath'] : [])], code);
 	if (git.verification !== 'verified' && git.verification !== 'unverified') {
 		invalid('git.verification 必须是 verified 或 unverified。', code);
 	}
@@ -428,7 +435,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 	const rawMetadataRedacted = git.metadataRedacted === true;
 	const metadataTrack: RedactionTracker = { redacted: false };
 	let workspacePath: string | null = null;
-	if (version === '1.2' && git.workspacePath !== null) {
+	if ((version === '1.2' || version === '1.3') && git.workspacePath !== null) {
 		if (typeof git.workspacePath !== 'string' || git.workspacePath.length > 2048 ||
 			(git.workspacePath !== '.' && (!git.workspacePath || /^(?:[A-Za-z]:|[\\/])/.test(git.workspacePath) ||
 				git.workspacePath.includes('\\') || git.workspacePath.split('/').some(part => !part || part === '.' || part === '..')))) {
@@ -440,7 +447,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 	}
 	const verification = git.verification;
 	if (verification === 'unverified') {
-		if (version === '1.2' && git.workspacePath !== null) invalid('无法核实 Git 时工作区范围必须为 null。', code);
+		if ((version === '1.2' || version === '1.3') && git.workspacePath !== null) invalid('无法核实 Git 时工作区范围必须为 null。', code);
 		if (git.isRepository !== false) invalid('git.verification 为 unverified 时，git.isRepository 应为 false。', code);
 		if (git.branch !== null || git.commit !== null || git.shortCommit !== null) {
 			invalid('git.verification 为 unverified 时，分支与 Commit 必须为 null。', code);
@@ -466,7 +473,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 			files: [],
 			reason: reason.text.trim(),
 			...(version !== '1.0' ? { metadataRedacted: rawMetadataRedacted } : {}),
-			...(version === '1.2' ? { workspacePath: null } : {}),
+			...((version === '1.2' || version === '1.3') ? { workspacePath: null } : {}),
 		};
 	}
 	if (git.isRepository !== true) invalid('git.verification 为 verified 时，git.isRepository 必须为 true。', code);
@@ -512,7 +519,7 @@ function validateGitSnapshot(value: unknown, track: RedactionTracker, code: stri
 		if (cleaned.redacted) track.redacted = true;
 	}
 	if (metadataTrack.redacted) track.redacted = true;
-	return { verification: 'verified', isRepository: true, branch, commit, shortCommit, detached: git.detached, dirty: git.dirty, files, reason: null, ...(version !== '1.0' || metadataTrack.redacted ? { metadataRedacted: rawMetadataRedacted || metadataTrack.redacted } : {}), ...(version === '1.2' ? { workspacePath } : {}) };
+	return { verification: 'verified', isRepository: true, branch, commit, shortCommit, detached: git.detached, dirty: git.dirty, files, reason: null, ...(version !== '1.0' || metadataTrack.redacted ? { metadataRedacted: rawMetadataRedacted || metadataTrack.redacted } : {}), ...((version === '1.2' || version === '1.3') ? { workspacePath } : {}) };
 }
 
 export interface ValidatedHandoff {
@@ -526,10 +533,10 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 	const track: RedactionTracker = { redacted: false };
 	const root = requireRecord(raw, '交接文件', code);
 	if (root.kind !== HANDOFF_KIND) invalid('交接文件的 kind 必须是 "dsh-handoff-audit"。', 'INVALID_HANDOFF_KIND');
-	if (root.schemaVersion !== SCHEMA_VERSION && root.schemaVersion !== '1.1' && root.schemaVersion !== '1.0') {
+	if (root.schemaVersion !== SCHEMA_VERSION && root.schemaVersion !== '1.2' && root.schemaVersion !== '1.1' && root.schemaVersion !== '1.0') {
 		throw new HandoffError(
 			'UNSUPPORTED_SCHEMA_VERSION',
-			`不支持的交接文件 schemaVersion；当前支持 "1.0"、"1.1" 与 "${SCHEMA_VERSION}"。`,
+			`不支持的交接文件 schemaVersion；当前支持 "1.0"、"1.1"、"1.2" 与 "${SCHEMA_VERSION}"。`,
 		);
 	}
 	const version = root.schemaVersion;
@@ -619,6 +626,10 @@ export function validateHandoffDocument(raw: unknown): ValidatedHandoff {
 		assertKeys(legend, 'verificationLegend', ['verified', 'stated', 'unverified'], ['verified', 'stated', 'unverified'], code);
 		for (const key of ['verified', 'stated', 'unverified'] as const) {
 			if (typeof legend[key] !== 'string') invalid(`verificationLegend.${key} 必须是字符串。`, code);
+			// The imported legend is replaced by a fixed trusted dictionary, but
+			// credentials in the original artifact still make it unsafe to share
+			// or claim complete verification.
+			if (sanitizeAndRedact(legend[key]).redacted) track.redacted = true;
 		}
 	}
 

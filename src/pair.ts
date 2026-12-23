@@ -21,11 +21,26 @@ export function renderPairedMarkdown(document: HandoffDocument): string {
 	const body = renderHandoffMarkdown(document);
 	return body + '\n<!-- ' + MARKER + ': ' + digest(document) + ' -->\n';
 }
-export function checkPair(markdown: string, parsed: unknown, document: HandoffDocument): 'matched' | 'legacy' | 'legacy_mismatch' | 'mismatch' {
+export function checkPair(markdown: string, parsed: unknown, document: HandoffDocument, redactedDuringImport = false): 'matched' | 'legacy' | 'legacy_mismatch' | 'legacy_redacted' | 'mismatch' {
 	const text = normalize(markdown);
-	const body = renderHandoffMarkdown(document);
-	if (!text.includes(MARKER)) return text.trimEnd() === body.trimEnd() ? 'legacy' : 'legacy_mismatch';
+	const matchesBody = (body: string, candidate: HandoffDocument) =>
+		body === renderHandoffMarkdown(candidate).trimEnd() ||
+		body === renderHandoffMarkdown(candidate, true).trimEnd();
+	if (!text.includes(MARKER)) return matchesBody(text.trimEnd(), document) ? 'legacy' : 'legacy_mismatch';
 	const match = text.match(/\n<!-- dsh-handoff-pair-v1: ([a-f0-9]{64}) -->\n?$/);
-	if (!match || match[1] !== digest(parsed) || text.slice(0, match.index).trimEnd() !== body.trimEnd()) return 'mismatch';
-	return 'matched';
+	if (!match || match[1] !== digest(parsed)) return 'mismatch';
+	const markdownBody = text.slice(0, match.index).trimEnd();
+	if (!redactedDuringImport) return matchesBody(markdownBody, document) ? 'matched' : 'mismatch';
+	// A valid older exporter could have included URI credentials that are now
+	// redacted on import. The raw parsed value has already passed strict schema
+	// validation in loadHandoff. Only compare its original rendering in memory,
+	// never return it. Require the exact raw digest AND canonical body; even a
+	// matching old pair (including earlier Schema 1.3 exporters) is uncertain.
+	// Never accept a body matched only after redaction; it would hide tampering.
+	if (redactedDuringImport) {
+		try {
+			if (matchesBody(markdownBody, parsed as HandoffDocument)) return 'legacy_redacted';
+		} catch { /* Raw legacy shape could not be rendered; fail closed. */ }
+	}
+	return 'mismatch';
 }

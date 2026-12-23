@@ -13,7 +13,7 @@ function parseVerifyArgs(raw: unknown): { filePath: string } {
 	}
 	const record = raw as Record<string, unknown>;
 	for (const key of Object.keys(record)) {
-		if (key !== 'filePath') throw new HandoffError('INVALID_ARGUMENT', `参数包含未知字段 "${key}"。`);
+		if (key !== 'filePath') throw new HandoffError('INVALID_ARGUMENT', '参数包含未知字段（只允许 filePath，字段名已隐藏）。');
 	}
 	if (typeof record.filePath !== 'string' || record.filePath.trim().length === 0) {
 		throw new HandoffError('INVALID_ARGUMENT', 'filePath 必须是非空的交接文件路径。');
@@ -337,17 +337,22 @@ async function checkRecordedGit(
 	// Fingerprints verify the actual dirty state, not merely Git status flags.
 	const currentByKey = new Map(current.files.map(file => [`${file.path}\0${file.status}`, file]));
 	const contentChanges: string[] = [];
+	const modeChanges: string[] = [];
+	let modeUncertain = metadataUncertain;
 	let unavailable = metadataUncertain;
 	for (const file of recorded.files) {
 		const other = currentByKey.get(`${file.path}\0${file.status}`);
 		if (!other) continue; // Status comparison already detects absent entries.
 		const before = file.fingerprints;
 		const after = other.fingerprints;
-		if (!before || !after) { unavailable = true; continue; }
+		if (!before || !after) { unavailable = true; modeUncertain = true; continue; }
 		for (const location of ['index', 'worktree'] as const) {
 			if (before[location] === null || after[location] === null) unavailable = true;
 			else if (before[location] !== after[location]) contentChanges.push(`${file.path} (${location})`);
 		}
+		const a = before.worktreeMode, b = after.worktreeMode;
+		if (a == null || b == null || (a !== b && (a === 'not-tracked' || b === 'not-tracked'))) modeUncertain = true;
+		else if (a !== b) modeChanges.push(file.path);
 	}
 	if (contentChanges.length > 0 && !metadataUncertain) {
 		const detail = `文件内容或暂存区指纹已变化：${contentChanges.slice(0, 8).join('、')}`;
@@ -359,6 +364,18 @@ async function checkRecordedGit(
 		warnings.push(detail);
 	} else {
 		addCheck({ id: 'fingerprints', title: '内容指纹（SHA-256）', status: 'passed', detail: '可匹配改动文件的暂存区和工作区指纹一致。', expected: '与交接时一致', actual: '一致' });
+	}
+
+	if (modeChanges.length && !metadataUncertain) {
+		const detail = `文件可执行位已变化：${modeChanges.slice(0, 8).join('、')}`;
+		addCheck({ id: 'worktreeMode', title: '工作区可执行位', status: 'failed', detail, expected: '与交接时一致', actual: '存在变化' });
+		staleReasons.push(detail);
+	} else if (modeUncertain) {
+		const detail = '部分工作区可执行位缺失或不可比较（旧 Schema、不同 Git filemode 配置或平台限制）；请重新导出或人工核对。';
+		addCheck({ id: 'worktreeMode', title: '工作区可执行位', status: 'unverified', detail, expected: '可比的可执行位', actual: '部分无法核实' });
+		warnings.push(detail);
+	} else {
+		addCheck({ id: 'worktreeMode', title: '工作区可执行位', status: 'passed', detail: '可比较的 Git 可执行位一致（双方均不追踪时不检查）。', expected: '与交接时一致', actual: '一致' });
 	}
 
 	// 5. Uncommitted changes

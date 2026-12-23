@@ -55,6 +55,24 @@ test('sanitizeText 归一化 CRLF、BOM、ANSI 与不可见控制字符', () => 
 	assert.equal(cleaned, '第一行\n第二行\n第三行隐藏');
 });
 
+test('redactSecrets masks URI/DSN userinfo and secret parameters across schemes', () => {
+	const cases = [
+		['postgres://admin:SyntheticDbPass123@db.example.invalid:5432/prod', 'postgres://[REDACTED]@db.example.invalid:5432/prod'],
+		['redis://:SyntheticRedisPass456@cache.example.invalid:6379/0', 'redis://[REDACTED]@cache.example.invalid:6379/0'],
+		['mongodb+srv://app:SyntheticMongoPass789@cluster.example.invalid/mydb', 'mongodb+srv://[REDACTED]@cluster.example.invalid/mydb'],
+		['MYSQL://user:p%40ss%2Fword@db.example.invalid/db?password=querySecret&mode=read', 'MYSQL://[REDACTED]@db.example.invalid/db?password=[REDACTED]&mode=read'],
+		['amqps://user:p@ss@broker.example.invalid/vhost', 'amqps://[REDACTED]@broker.example.invalid/vhost'],
+		['sftp://user@files.example.invalid/path', 'sftp://[REDACTED]@files.example.invalid/path'],
+		['https://host.example.invalid/a@b?email=user@example.invalid', 'https://host.example.invalid/a@b?email=user@example.invalid'],
+		['redis://cache.example.invalid/0', 'redis://cache.example.invalid/0'],
+		['custom+scheme.1://name:secret@host.example.invalid#token=secretFragment', 'custom+scheme.1://[REDACTED]@host.example.invalid#token=[REDACTED]'],
+	];
+	for (const [input, expected] of cases) {
+		assert.equal(redactSecrets(input), expected);
+		assert.equal(redactSecrets(expected), expected);
+	}
+});
+
 test('normalizeExportArgs 校验诚实状态与未知字段', () => {
 	const normalized = normalizeExportArgs(baseExportArgs());
 	assert.equal(normalized.projectGoal, '完成跨 Agent 交接插件并通过测试');
@@ -101,7 +119,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 
 		const json = JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8'));
 		assert.equal(json.kind, 'dsh-handoff-audit');
-		assert.equal(json.schemaVersion, '1.2');
+		assert.equal(json.schemaVersion, '1.3');
 		assert.equal(json.git.verification, 'unverified');
 		assert.equal(json.git.isRepository, false);
 		assert.equal(json.git.branch, null);
@@ -123,7 +141,7 @@ test('非 Git 工作区导出：基础交接可用并标明 Git 无法核实', a
 		assert.ok(!markdown.includes('&&#'), 'Markdown 实体不应被二次转义');
 
 		const validated = validateHandoffDocument(JSON.parse(readFileSync(join(dir, '交接 目录', 'handoff.json'), 'utf8')));
-		assert.equal(validated.document.schemaVersion, '1.2');
+		assert.equal(validated.document.schemaVersion, '1.3');
 		assert.equal(validated.redactedDuringImport, false);
 	} finally {
 		cleanup(dir);
@@ -340,4 +358,290 @@ test('超出 1 MiB 的导出在任何文件写入前失败，且不覆盖旧文�
 		);
 		assert.equal(readFileSync(filename, 'utf8'), before);
 	} finally { cleanup(dir); }
+});
+
+test('Git 不可核实的 Markdown 用未核实而非否，旧版严格配对仍有效', async () => {
+	const dir=makeTempDir('git-presentation');
+	try {
+		await exportHandoff(dir,baseExportArgs());
+		const doc=JSON.parse(readFileSync(join(dir,'handoff','handoff.json'),'utf8'));
+		const md=readFileSync(join(dir,'handoff','HANDOFF.md'),'utf8');
+		assert.equal(doc.project.isGitRepository,false); // keep existing schema
+		assert.match(md,/是否为 Git 仓库：未核实/);
+		assert.match(md,/项目目标 \[陈述 \(stated\)\]/);
+		const { renderHandoffMarkdown }=await import('../lib/markdown.js');
+		const { checkPair }=await import('../lib/pair.js');
+		const old=renderHandoffMarkdown(doc,true)+'\n'+md.match(/<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		assert.match(old,/是否为 Git 仓库：否/);
+		assert.equal(checkPair(old,doc,doc),'matched');
+		assert.equal(checkPair(old.replace('是否为 Git 仓库：否','是否为 Git 仓库：是'),doc,doc),'mismatch');
+	} finally {cleanup(dir);}
+});
+
+test('URI authority scanner covers RFC userinfo punctuation, percent escapes, repeated @ and distinct embedded URIs', () => {
+	const cases = [
+		["postgresql://audit:Canary'Password@localhost/db", 'postgresql://[REDACTED]@localhost/db'],
+		["https://audit:Alpha!$&'()*+,;=._~-:%40%2F@[2001:db8::1]:443/path?q=1#section", 'https://[REDACTED]@[2001:db8::1]:443/path?q=1#section'],
+		["rediss://:Redis'Canary%27%40@localhost:6379/0", 'rediss://[REDACTED]@localhost:6379/0'],
+		["amqps://name:Canary'@example@broker.example.invalid/vhost", 'amqps://[REDACTED]@broker.example.invalid/vhost'],
+		["custom+scheme.1://only'user@host.example.invalid", 'custom+scheme.1://[REDACTED]@host.example.invalid'],
+		["'https://one.example.invalid'+'https://audit:Canary'Password@two.example.invalid/a'", "'https://one.example.invalid'+'https://[REDACTED]@two.example.invalid/a'"],
+		['https://host.example.invalid/path?token=https://other.example.invalid/PrivateQueryValue&mode=read', 'https://host.example.invalid/path?token=[REDACTED]&mode=read'],
+		['https://host.example.invalid/path?redirect=https://user:Canary%27Password@other.example.invalid/a', 'https://host.example.invalid/path?redirect=https://[REDACTED]@other.example.invalid/a'],
+		["https://host.example.invalid/a'b@c?email=user@example.invalid#foo@bar", "https://host.example.invalid/a'b@c?email=user@example.invalid#foo@bar"],
+		["'redis://localhost:6379/0'", "'redis://localhost:6379/0'"],
+		['https://example.invalid/path/ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'https://example.invalid/path/[REDACTED TOKEN]'],
+	];
+	for (const [input,expected] of cases) {
+		assert.equal(redactSecrets(input),expected);
+		assert.equal(redactSecrets(expected),expected);
+	}
+});
+
+test('URL query keys use one tolerant form decode, retaining raw keys, order and non-secret URL components', () => {
+	const cases = [
+		['https://example.invalid/?token=RawFixture&mode=read', 'https://example.invalid/?token=[REDACTED]&mode=read'],
+		['https://example.invalid/?%74oken=SyntheticQueryCredential', 'https://example.invalid/?%74oken=[REDACTED]'],
+		['https://example.invalid/?api%5Fkey=SyntheticQueryCredential', 'https://example.invalid/?api%5Fkey=[REDACTED]'],
+		['HTTPS://EXAMPLE.invalid:443/a%2fb?%54%4f%4B%45%4e=One&ApI%5fKeY=Two&%74oken=Three&empty=&mode=Read+Only#section', 'HTTPS://EXAMPLE.invalid:443/a%2fb?%54%4f%4B%45%4e=[REDACTED]&ApI%5fKeY=[REDACTED]&%74oken=[REDACTED]&empty=&mode=Read+Only#section'],
+		['https://example.invalid/?%74oken=A%26B%23C%3dD+E&normal=a%26b%3Dc&%74oken=%ZZbad#%61ccess_token=Fragment', 'https://example.invalid/?%74oken=[REDACTED]&normal=a%26b%3Dc&%74oken=[REDACTED]#%61ccess_token=[REDACTED]'],
+		['https://example.invalid/?%ZZ=ordinary&%FF=badutf8&token%=ordinary&%2574oken=once&to+ken=space&api%2Bkey=plus&tokenizer=yes&%74oken=%', 'https://example.invalid/?%ZZ=ordinary&%FF=badutf8&token%=ordinary&%2574oken=once&to+ken=space&api%2Bkey=plus&tokenizer=yes&%74oken=[REDACTED]'],
+		['https://example.invalid/?cookie=CookieFixture&mode=read&%70assword=SecretFixture&flag', 'https://example.invalid/?cookie=[REDACTED]&mode=read&%70assword=[REDACTED]&flag'],
+		['https://example.invalid/?redirect=https://nested.invalid/a?%74oken=NestedFixture&mode=read', 'https://example.invalid/?redirect=https://nested.invalid/a?%74oken=[REDACTED]&mode=read'],
+		['https://example.invalid/?%74oken=https://nested.invalid/a?%61pi_key=NestedFixture&mode=read', 'https://example.invalid/?%74oken=[REDACTED]&mode=read'],
+		['https://example.invalid/?redirect=https%3A%2F%2Fnested.invalid%2F%3Fmode%3Dread&x=1', 'https://example.invalid/?redirect=https%3A%2F%2Fnested.invalid%2F%3Fmode%3Dread&x=1'],
+		['https://example.invalid/?%78-amz-%73ignature=SignedFixture&normal=%E4%B8%AD%E6%96%87&%74oken=', 'https://example.invalid/?%78-amz-%73ignature=[REDACTED]&normal=%E4%B8%AD%E6%96%87&%74oken=[REDACTED]'],
+	];
+	for (const [input, expected] of cases) {
+		assert.equal(redactSecrets(input), expected);
+		assert.equal(redactSecrets(expected), expected);
+	}
+});
+
+// Independent expected vocabulary, rather than importing the implementation's
+// list: a mistaken deletion from the common key pattern must fail this test.
+const commonKeyFamilies = [
+	['api','key'], ['access','token'], ['refresh','token'], ['auth','token'],
+	['id','token'], ['client','secret'], ['secret','key'], ['private','key'], ['session','id'],
+];
+const expectedCommonKeys = [
+	...commonKeyFamilies.flatMap(([a,b])=>[a+b,a+'_'+b,a+'-'+b]),
+	'password','passwd','pwd','secret','token','authorization','credential','cookie','set-cookie',
+];
+const expectedUrlOnlyKeys = [
+	'key','sig','signature','auth','session','code','x-amz-signature','x-amz-credential','x-amz-security-token',
+];
+const mixedCase = key=>[...key].map((c,i)=>i%2===0?c.toUpperCase():c).join('');
+const pct = char=>'%'+char.charCodeAt(0).toString(16).padStart(2,'0');
+const keyForms = key=>[
+	key,mixedCase(key),pct(key[0])+key.slice(1),
+	[...mixedCase(key)].map((c,i)=>i%2===0?pct(c):c).join(''),
+	[...key].map(pct).join(''),
+];
+
+test('shared vocabulary preserves every established prose key alias, quoted and unquoted', () => {
+	for(const key of expectedCommonKeys) {
+		for(const spelling of [key,mixedCase(key)]) {
+			for(const value of ['SyntheticFamilyCredential','"Synthetic Family Credential"']) {
+				const input=spelling+'='+value;
+				const output=redactSecrets(input);
+				assert.ok(output.includes('[REDACTED]'),spelling);
+				assert.ok(!output.includes('Synthetic'),spelling);
+				assert.equal(redactSecrets(output),output,spelling);
+			}
+		}
+	}
+	// URL-only keys must not start masking unrelated ordinary prose.
+	for(const key of ['code','key','sig','signature','session','auth']) {
+		const ordinary=key+'=ExampleLabel';assert.equal(redactSecrets(ordinary),ordinary);
+	}
+});
+
+test('all common and URL-only key aliases match plain, case-mixed and encoded query/fragment names', () => {
+	for(const key of [...expectedCommonKeys,...expectedUrlOnlyKeys]) {
+		for(const spelling of keyForms(key)) {
+			const input='https://example.invalid/a%2fb?'+spelling+'=SyntheticFamilyCredential&mode=read&'+spelling+'=Encoded%26Value#'+spelling+'=FragmentValue';
+			const expected='https://example.invalid/a%2fb?'+spelling+'=[REDACTED]&mode=read&'+spelling+'=[REDACTED]#'+spelling+'=[REDACTED]';
+			assert.equal(redactSecrets(input),expected,spelling);
+			assert.equal(redactSecrets(expected),expected,spelling);
+		}
+	}
+});
+
+test('near-miss URL names do not activate generic substring rules; known token names still redact', () => {
+	const normal=['client_id','client-secret-name','token_type','api-key-label','not-cookie','custom-token','my-password','session_identifier','not%2dcookie','client%255Fsecret','client+secret','client_secret%ZZ'];
+	for(const name of normal) {
+		const input='https://example.invalid/path?'+name+"='label'&mode=read&x=1";
+		assert.equal(redactSecrets(input),input,name);
+		assert.equal(redactSecrets(input+'#'+name+'=label'),input+'#'+name+'=label',name);
+	}
+	const input='https://example.invalid/?not-cookie=label&client%2dsecret=SensitiveFixture&client_id=public';
+	assert.equal(redactSecrets(input),'https://example.invalid/?not-cookie=label&client%2dsecret=[REDACTED]&client_id=public');
+	assert.equal(redactSecrets('https://example.invalid/?ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789=label&mode=read'),'https://example.invalid/?[REDACTED TOKEN]=label&mode=read');
+	assert.equal(redactSecrets('https://example.invalid/?redirect=https://nested.invalid/?client%2Dsecret=SensitiveFixture&mode=read'),'https://example.invalid/?redirect=https://nested.invalid/?client%2Dsecret=[REDACTED]&mode=read');
+});
+
+test('shared core redacts encoded query credentials and accepts only the original historical pair', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const {renderHandoffMarkdown}=await import('../lib/markdown.js');
+	const dir=makeTempDir('legacy-encoded-query');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		const secret='SyntheticQueryCredential';
+		const uri='https://example.invalid/?%74oken='+secret+'&api%5Fkey='+secret+'&mode=read';
+		const checked='https://example.invalid/?%74oken=[REDACTED]&api%5Fkey=[REDACTED]&mode=read';
+		const safe=value=>assert.equal(JSON.stringify(value).includes(secret),false);
+		const result=await exportHandoff(dir,baseExportArgs({projectGoal:uri}));
+		assert.equal(result.redactionApplied,true);safe(result);
+		const json=join(dir,'handoff','handoff.json'),md=join(dir,'handoff','HANDOFF.md');
+		const raw=JSON.parse(readFileSync(json,'utf8'));
+		assert.equal(raw.project.goal.text,checked);
+		safe(raw);safe(readFileSync(md,'utf8'));
+		const imported=await importHandoff(dir,{filePath:'handoff'});safe(imported);
+		assert.equal(imported.untrusted,true);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		raw.project.goal.text=uri;raw.security.redactionApplied=false;
+		const rawJson=JSON.stringify(raw),originalMarkdown=renderPairedMarkdown(raw);
+		writeFileSync(json,rawJson);writeFileSync(md,originalMarkdown);
+		const legacy=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(legacy.untrusted,true);safe(legacy);
+		assert.ok(legacy.warnings.some(x=>x.includes('重新导出')));
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+		assert.equal(readFileSync(json,'utf8'),rawJson);assert.equal(readFileSync(md,'utf8'),originalMarkdown);
+		const sanitized=validateHandoffDocument(raw).document;
+		const marker=originalMarkdown.match(/\n<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		const reject=async()=>{
+			for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>{
+				assert.equal(e.code,'HANDOFF_PAIR_MISMATCH');safe(String(e));return true;
+			});
+		};
+		// A sanitized body with either the original or sanitized digest cannot
+		// authenticate the unchanged raw JSON, even though its values redact alike.
+		writeFileSync(md,renderHandoffMarkdown(sanitized)+marker);await reject();
+		writeFileSync(md,renderPairedMarkdown(sanitized));await reject();
+		writeFileSync(md,originalMarkdown.replace(secret,'DifferentQueryFixture'));await reject();
+		writeFileSync(md,originalMarkdown);writeFileSync(json,rawJson.replace(secret,'DifferentQueryFixture'));await reject();
+	} finally {cleanup(dir);}
+});
+
+test('shared core accepts only exact original Schema 1.3 pairs newly redacted, never just the sanitized rendering', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const {renderHandoffMarkdown}=await import('../lib/markdown.js');
+	const dir=makeTempDir('legacy-13-credentials');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		const secret="Canary'Password";
+		const uri='postgresql://audit:'+secret+'@localhost/db';
+		const result=await exportHandoff(dir,baseExportArgs({projectGoal:uri}));
+		assert.equal(result.redactionApplied,true);
+		const json=join(dir,'handoff','handoff.json'), md=join(dir,'handoff','HANDOFF.md');
+		for(const file of [json,md]) assert.equal(readFileSync(file,'utf8').includes(secret),false);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		const raw=JSON.parse(readFileSync(json,'utf8'));raw.project.goal.text=uri;raw.security.redactionApplied=false;
+		const originalMarkdown=renderPairedMarkdown(raw);
+		const originalJson=JSON.stringify(raw);
+		writeFileSync(json,originalJson);writeFileSync(md,originalMarkdown);
+		const imported=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(imported.untrusted,true);
+		assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.equal(imported.warnings.some(x=>x.includes('重新导出')),true);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+		assert.equal(readFileSync(md,'utf8'),originalMarkdown);
+		assert.equal(readFileSync(json,'utf8'),originalJson);
+		// Same original digest but a Markdown body that only matches after
+		// redaction is not a valid historical pair.
+		const marker=originalMarkdown.match(/\n<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		writeFileSync(md,renderHandoffMarkdown(validateHandoffDocument(raw).document)+marker);
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+		writeFileSync(md,originalMarkdown.replace(secret,"Different'Canary"));
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+		writeFileSync(md,originalMarkdown);
+		writeFileSync(json,JSON.stringify({...raw,project:{...raw.project,goal:{...raw.project.goal,text:uri.replace(secret,"Different'Canary")}}}));
+		for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>e.code==='HANDOFF_PAIR_MISMATCH');
+	} finally {cleanup(dir);}
+});
+
+test('shared core and DSH definitions hide unknown field names, parser excerpts and untrusted host exceptions', async () => {
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {createCommandDefinitions}=await import('../lib/commands.js');
+	const {createToolDefinitions}=await import('../lib/tool-definitions.js');
+	const {publicError}=await import('../lib/errors.js');
+	const dir=makeTempDir('safe-dsh-errors');
+	const token='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', arbitrary='PrivateUnrecognisedFieldName';
+	const assertSafe=value=>{
+		const text=typeof value==='string'?value:JSON.stringify(value);
+		assert.equal(text.includes(token),false);
+		assert.equal(text.includes(arbitrary),false);
+		assert.equal(text.includes(token.slice(0,10)),false);
+		assert.equal(text.includes(arbitrary.slice(0,10)),false);
+	};
+	const signal=new AbortController().signal, agent={};
+	const ctx={get:name=>name==='workingDirectory'?{ensure:async()=>dir}:undefined};
+	const tools=new Map(createToolDefinitions(ctx).map(x=>[x.name,x]));
+	const cmds=new Map(createCommandDefinitions(ctx).map(x=>[x.name,x]));
+	const rejectSafe=(code,location)=>e=>{assert.equal(e.code,code);assertSafe(e.message);if(location)assert.match(e.message,location);return true;};
+	try {
+		await exportHandoff(dir,baseExportArgs());
+		const json=join(dir,'handoff','handoff.json'), original=JSON.parse(readFileSync(json,'utf8'));
+		for(const key of [token,arbitrary,'__proto__','constructor','prototype']){
+			const bad=JSON.parse(JSON.stringify(original));Object.defineProperty(bad.project.goal,key,{value:'x',enumerable:true});
+			writeFileSync(json,JSON.stringify(bad));
+			for(const [op,fn] of [['import',importHandoff],['verify',verifyHandoff]]){
+				await assert.rejects(()=>fn(dir,{filePath:'handoff'}),rejectSafe('INVALID_HANDOFF',/project\.goal/));
+				await assert.rejects(()=>tools.get('handoff_'+op).execute({filePath:'handoff'},{agent,signal}),rejectSafe('INVALID_HANDOFF',/project\.goal/));
+				const result=await cmds.get('handoff-'+op).handler({agent,signal,rawInput:'handoff'});
+				assert.equal(result.kind,'error');assert.match(result.text,/INVALID_HANDOFF.*|project\.goal/);assertSafe(result.text);
+			}
+			const badArgs=JSON.parse(JSON.stringify({projectGoal:'ok'}));Object.defineProperty(badArgs,key,{value:'x',enumerable:true});
+			await assert.rejects(()=>exportHandoff(dir,badArgs),rejectSafe('INVALID_ARGUMENT',/未知字段/));
+			await assert.rejects(()=>tools.get('handoff_export').execute(badArgs,{agent,signal}),rejectSafe('INVALID_ARGUMENT',/未知字段/));
+			const cmd=await cmds.get('handoff-export').handler({agent,signal,rawInput:JSON.stringify(badArgs)});
+			assert.equal(cmd.kind,'error');assert.match(cmd.text,/INVALID_ARGUMENT/);assertSafe(cmd.text);
+		}
+		for(const rawInput of [token,arbitrary,'"'+token+'"}','{"projectGoal":"ok"}'+arbitrary]){
+			const result=await cmds.get('handoff-export').handler({agent,signal,rawInput});
+			assert.equal(result.kind,'error');assert.match(result.text,/INVALID_JSON/);assertSafe(result.text);
+			writeFileSync(json,rawInput);
+			for(const op of ['import','verify']){
+				await assert.rejects(()=>tools.get('handoff_'+op).execute({filePath:'handoff'},{agent,signal}),rejectSafe('INVALID_JSON'));
+				const result=await cmds.get('handoff-'+op).handler({agent,signal,rawInput:'handoff'});
+				assert.equal(result.kind,'error');assert.match(result.text,/INVALID_JSON/);assertSafe(result.text);
+			}
+		}
+		const brokenCtx={get:name=>name==='workingDirectory'?{ensure:async()=>{throw new Error(arbitrary+' '+token);}}:undefined};
+		for(const tool of createToolDefinitions(brokenCtx)) await assert.rejects(()=>tool.execute({}, {agent,signal}),rejectSafe('OPERATION_FAILED'));
+		for(const cmd of createCommandDefinitions(brokenCtx)){
+			const result=await cmd.handler({agent,signal,rawInput:cmd.name==='handoff-export'?'{"projectGoal":"test"}':'handoff'});
+			assert.equal(result.kind,'error');assert.match(result.text,/OPERATION_FAILED/);assertSafe(result.text);
+		}
+		assertSafe(publicError(new SyntaxError(arbitrary)));
+		const foreign=publicError(new HandoffError('FOREIGN_UNKNOWN_PRIVATE_VALUE',arbitrary));
+		assert.equal(foreign.code,'OPERATION_FAILED');assertSafe(foreign);
+		const {safeToolError}=await import('../lib/errors.js');
+		assert.match(safeToolError(new HandoffError('INVALID_ARGUMENT','password: '+token)).message,/\(INVALID_ARGUMENT\)$/);
+
+	} finally {cleanup(dir);}
+});
+
+test('newly recognized URI credentials in an ignored legacy legend also prevent a current verdict', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const dir=makeTempDir('legacy-legend-secret');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		await exportHandoff(dir,baseExportArgs());
+		const json=join(dir,'handoff','handoff.json'),md=join(dir,'handoff','HANDOFF.md');
+		const doc=JSON.parse(readFileSync(json,'utf8')),secret="OnlyLegend'Canary";
+		doc.verificationLegend.stated='postgresql://audit:'+secret+'@localhost/db';
+		writeFileSync(json,JSON.stringify(doc));writeFileSync(md,renderPairedMarkdown(doc));
+		const imported=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(JSON.stringify(imported).includes(secret),false);
+		assert.ok(imported.warnings.some(x=>x.includes('脱敏')));
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+	}finally{cleanup(dir);}
 });

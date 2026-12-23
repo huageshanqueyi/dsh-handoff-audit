@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isWithin } from './paths.js';
+import type { WorktreeMode } from './types.js';
 import { sanitizeAndRedact } from './redact.js';
 
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -44,17 +45,18 @@ export function indexFingerprints(output: string): Map<string, string> {
 }
 
 export const ABSENT_INDEX = digest('index:absent');
-const ABSENT_WORKTREE = digest('worktree:absent');
+export const ABSENT_WORKTREE = digest('worktree:absent');
 
-export function createWorktreeFingerprinter(repoRoot: string, workspaceRoot: string, signal?: AbortSignal) {
+export function createWorktreeFingerprinter(repoRoot: string, workspaceRoot: string, trackFileMode: boolean, signal?: AbortSignal) {
 	let consumed = 0;
-	return async (path: string): Promise<string | null> => {
+	return async (path: string): Promise<{ worktree: string | null; worktreeMode: WorktreeMode }> => {
+		const unknown = { worktree: null, worktreeMode: null } as const;
 		signal?.throwIfAborted();
-		if (sensitivePath(path) || sensitiveMetadata(path) || path.includes('\\')) return null;
+		if (sensitivePath(path) || sensitiveMetadata(path) || path.includes('\\')) return unknown;
 		const segments = path.split('/');
-		if (segments.some(p => !p || p === '.' || p === '..')) return null;
+		if (segments.some(p => !p || p === '.' || p === '..')) return unknown;
 		const absolute = resolve(repoRoot, ...segments);
-		if (!isWithin(repoRoot, absolute) || !isWithin(workspaceRoot, absolute)) return null;
+		if (!isWithin(repoRoot, absolute) || !isWithin(workspaceRoot, absolute)) return unknown;
 		let handle: Awaited<ReturnType<typeof open>> | undefined;
 		try {
 			// Check all ancestors, then verify the actual file again after opening.
@@ -62,17 +64,17 @@ export function createWorktreeFingerprinter(repoRoot: string, workspaceRoot: str
 			for (const [i, part] of segments.entries()) {
 				current = resolve(current, part);
 				const info = await lstat(current);
-				if (info.isSymbolicLink() || (i < segments.length - 1 && !info.isDirectory())) return null;
+				if (info.isSymbolicLink() || (i < segments.length - 1 && !info.isDirectory())) return unknown;
 			}
 			const before = await lstat(absolute);
-			if (!before.isFile() || before.nlink > 1 || before.size > MAX_FILE_BYTES || consumed + before.size > MAX_TOTAL_BYTES) return null;
+			if (!before.isFile() || before.nlink > 1 || before.size > MAX_FILE_BYTES || consumed + before.size > MAX_TOTAL_BYTES) return unknown;
 			const canonical = await realpath(absolute);
-			if (!isWithin(workspaceRoot, canonical) || !isWithin(repoRoot, canonical)) return null;
-			if (canonical !== absolute && process.platform !== 'win32') return null;
+			if (!isWithin(workspaceRoot, canonical) || !isWithin(repoRoot, canonical)) return unknown;
+			if (canonical !== absolute && process.platform !== 'win32') return unknown;
 			handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 			const opened = await handle.stat();
 			if (!opened.isFile() || opened.nlink > 1 || opened.ino !== before.ino || opened.dev !== before.dev ||
-				opened.size > MAX_FILE_BYTES || consumed + opened.size > MAX_TOTAL_BYTES) return null;
+				opened.size > MAX_FILE_BYTES || consumed + opened.size > MAX_TOTAL_BYTES) return unknown;
 			const hash = createHash('sha256');
 			hash.update('worktree:file\0');
 			const buffer = Buffer.allocUnsafe(CHUNK);
@@ -83,17 +85,18 @@ export function createWorktreeFingerprinter(repoRoot: string, workspaceRoot: str
 				if (!bytesRead) break;
 				read += bytesRead;
 				consumed += bytesRead;
-				if (read > MAX_FILE_BYTES || consumed > MAX_TOTAL_BYTES) return null;
+				if (read > MAX_FILE_BYTES || consumed > MAX_TOTAL_BYTES) return unknown;
 				hash.update(buffer.subarray(0, bytesRead));
 			}
 			const after = await handle.stat();
 			const final = await lstat(absolute);
 			if (read !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs ||
-				after.ctimeMs !== opened.ctimeMs || final.isSymbolicLink() || final.dev !== opened.dev || final.ino !== opened.ino) return null;
-			return hash.digest('hex');
+				after.ctimeMs !== opened.ctimeMs || after.mode !== opened.mode || final.mode !== opened.mode || final.nlink > 1 || final.isSymbolicLink() || final.dev !== opened.dev || final.ino !== opened.ino) return unknown;
+			const mode: WorktreeMode = !trackFileMode ? 'not-tracked' : process.platform === 'win32' ? null : (opened.mode & 0o100) !== 0 ? 'executable' : 'non-executable';
+			return { worktree: hash.digest('hex'), worktreeMode: mode };
 		} catch (error) {
 			signal?.throwIfAborted();
-			return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ABSENT_WORKTREE : null;
+			return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { worktree: ABSENT_WORKTREE, worktreeMode: 'absent' } : unknown;
 		} finally {
 			await handle?.close().catch(() => undefined);
 		}

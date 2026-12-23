@@ -5,6 +5,29 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - Unreleased
+
+### Security
+- Reject hardlinked JSON and Markdown and existing linked export targets; check file identity and modification state before/after bounded reads. Never echo JSON syntax-error snippets.
+- Create handoff files, temporary files, writer markers and rollback backups with POSIX mode 0600. Windows uses the directory's inherited ACL; choose a private workspace.
+- Schema 1.3 records `fingerprints.worktreeMode` alongside existing SHA-256 values. Mode-only changes are stale when Git tracks the executable bit; different tracking policies or unknown modes are unverifiable. Read 1.0–1.2; legacy dirty snapshots are unverifiable until re-exported.
+- Regression tests cover published CLI/MCP paths, hardlinks, malformed input, executable-bit changes, old schemas and backup permissions. Automated tests are not real Antigravity model sign-in validation.
+- Parse URI authority boundaries across schemes (including database/cache/broker DSNs); mask whole userinfo with legal apostrophes, other sub-delimiters, percent escapes or repeated @ while preserving hosts. Accept previously exported pairs, including Schema 1.3, with newly detected credentials only after matching original canonical Markdown and raw JSON digest, never merely the redacted rendering; return redacted, unverifiable context and require re-export. Redaction remains best effort; review before sharing.
+- Redact sensitive URL query and fragment values even when the key is partially or fully percent-encoded. Decode keys once using tolerant form-query semantics and case-insensitive matching without rewriting raw keys, unrelated parameters or order; never recursively decode URL values. Keep original-pair validation and unverifiable legacy import behavior. Cover shared core, CLI, real SDK MCP and installed tarballs.
+- Unify the common sensitive-key pattern for quoted/unquoted text and URL query/fragment parameters; cover the established underscore, hyphen and concatenated aliases (including OAuth client secrets), retain URL-only keys, cover AWS temporary security-token queries, and preserve unrelated near-match parameter names. Independently generate alias/case/encoding regression cases, including actual installed CLI/SDK tests.
+- Unify DSH native tool, slash command, CLI and MCP public errors; suppress untrusted unknown field names, raw JSON syntax fragments and unexpected exception text, while preserving stable codes and existing error protocols.
+
+### Fixed
+- Report the actual missing sibling `handoff.json` when loading Markdown without its JSON pair.
+- Allow inactive default system-scope Git LFS declarations (Git for Windows/MinGit), expand unconditional system includes only for metadata discovery and preserve effective ignore rules. Inspect index and worktree filter attributes, with all executable Git configuration still isolated; active filters, unsupported config or uncertain attributes fail closed.
+- Display unverified Git repository identity as unknown in Markdown while retaining the strict Schema 1.3 boolean and accepting only exact canonical legacy pair renderings. Normalize the static project-goal status label.
+- Ignore blank stdio lines; terminate on malformed, unsafe or oversized wire input even if the client keeps stdin open. Close the transport and allow in-progress writes/rollback to settle; diagnostic output stays on stderr.
+- Declare MCP output schemas for the three tools, including their structured error results, without changing the existing response contract.
+
+### Documentation
+- Record the user-supplied Windows Antigravity 2.42.0 native MCP acceptance and MinGit root-cause diagnosis for commit 76dbdae (21 real calls; Git current/stale/current blocked). The user-supplied retest of commit 386da3c5dfebad611210a9f8b61bbf37b03a980b subsequently passed 23 native MCP calls (current → stale → current, security boundaries and seven synthetic DSNs), with system config retained. Independent CLI/SDK filter checks were not native host calls. The user-supplied acceptance of commit b9d49e63832ddcea96829cdb8ff523e38cf14e6a recorded 43 native MCP calls passing the URI userinfo, safe errors, legacy pair and basic round-trip checks. The user-supplied acceptance of commit 6fdd8ddb23a021e074be4c8c27e0382e9c4ac877 recorded 17 native MCP calls passing encoded-query redaction, historical pairs and current/stale/current; it also identified a missing client-secret alias. The unified key vocabulary requires a targeted fresh native-host run on the new commit.
+- Record the independent Antigravity Remote Agent Linux verification of v0.2.0 (37 standard checks passed, 11 native-host steps blocked, three code issues reproduced and a schema improvement suggested). Distinguish CLI/SDK tests from model-selected MCP calls; remote-only stdio loading is not assumed. The v0.2.1 fixes require their own verification.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

@@ -6,7 +6,6 @@ import { homedir, tmpdir } from 'node:os';
 import { constants } from 'node:fs';
 import { isWithin } from './paths.js';
 import { ABSENT_INDEX, createWorktreeFingerprinter, indexFingerprints, sensitiveMetadata, sensitivePath } from './fingerprint.js';
-import { sanitizeAndRedact } from './redact.js';
 import { HandoffError } from './errors.js';
 import type { GitFileChange, GitSnapshot } from './types.js';
 
@@ -53,7 +52,7 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 	return env;
 }
 
-async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.ProcessEnv = {}): Promise<GitRun> {
+async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.ProcessEnv = {}, input?: string): Promise<GitRun> {
 	const env = { ...gitEnvironment(), ...extraEnv };
 	// Resolve the executable outside the repository, including on Windows
 	// where searching the current directory for an executable is otherwise possible.
@@ -65,7 +64,7 @@ async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.Pro
 	if (!executable) return { stdout: '', stderr: '', code: null, errorCode: 'ENOENT', timedOut: false };
 	return new Promise((resolvePromise) => {
 		try {
-			execFile(
+			const child = execFile(
 				executable,
 				['--no-optional-locks', '--no-pager', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'protocol.allow=never', '-c', 'diff.external=', '-c', 'core.pager=', ...args],
 				{
@@ -97,6 +96,10 @@ async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.Pro
 					});
 				},
 			);
+			if (input !== undefined && child.stdin) {
+				child.stdin.on('error', () => { /* exit result determines success */ });
+				child.stdin.end(input);
+			}
 		} catch (error) {
 			const rawCode = (error as NodeJS.ErrnoException).code;
 			resolvePromise({
@@ -138,6 +141,60 @@ function configDiscoveryEnvironment(): NodeJS.ProcessEnv {
 		GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
 		XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
 	};
+}
+
+interface ConfigEntry { scope: string; key: string; value: string; }
+
+function scopedConfig(run: GitRun): ConfigEntry[] {
+	if (run.code !== 0 || run.errorCode || run.timedOut || (run.stdout && !run.stdout.endsWith('\0'))) throw new Error('Git config unavailable');
+	const fields = run.stdout ? run.stdout.slice(0, -1).split('\0') : [];
+	if (fields.length % 2 !== 0) throw new Error('invalid scoped config');
+	const records: ConfigEntry[] = [];
+	for (let i = 0; i < fields.length; i += 2) {
+		const scope = fields[i]!, row = fields[i + 1]!, n = row.indexOf('\n');
+		const key = (n < 0 ? row : row.slice(0, n)).toLowerCase();
+		if (!['system', 'global', 'local', 'worktree', 'command'].includes(scope) || !key || key.includes('\uFFFD')) throw new Error('unknown Git config scope');
+		records.push({ scope, key, value: n < 0 ? 'true' : row.slice(n + 1) });
+	}
+	return records;
+}
+
+const filterKey = /^filter\..+\.(clean|process|smudge|required)$/;
+const unsupportedKey = /^(includeif\.|core\.(attributesfile|sparsecheckout|splitindex|ignorestat)$|extensions\.(worktreeconfig|partialclone)$)/;
+
+// Only system-scope, unconditional includes are expanded, and ONLY through
+// the metadata-only config builtin. Their contents are not used as config
+// files in the isolated repository. Local/global includes remain unsupported.
+async function discoverConfig(cwd: string, run: GitRun, env: NodeJS.ProcessEnv): Promise<ConfigEntry[]> {
+	let rows = scopedConfig(run);
+	const unsupported = (entry: ConfigEntry) => unsupportedKey.test(entry.key) ||
+		(entry.key.startsWith('include.') && (entry.scope !== 'system' || entry.key !== 'include.path')) ||
+		(filterKey.test(entry.key) && (entry.scope !== 'system' || !/^filter\.lfs\.(clean|process|smudge|required)$/.test(entry.key)));
+	if (rows.some(unsupported)) throw new Error('unsupported config');
+	if (rows.some(row => row.scope === 'system' && row.key === 'include.path')) {
+		const expanded = scopedConfig(await runGit(cwd, ['config', '--system', '--includes', '--null', '--show-scope', '--list'], env));
+		if (expanded.some(row => row.scope !== 'system' || unsupported(row))) throw new Error('unsupported system include');
+		rows = [...expanded, ...rows.filter(row => row.scope !== 'system')];
+	}
+	return rows;
+}
+
+async function noActiveFilters(cwd: string, options: string[], pathspec: string[], env: NodeJS.ProcessEnv): Promise<boolean> {
+	const listed = await runGit(cwd, [...options, 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...pathspec], env);
+	if (listed.code !== 0 || listed.errorCode || listed.stderr.trim() || (listed.stdout && !listed.stdout.endsWith('\0')) || listed.stdout.includes('\uFFFD')) return false;
+	const paths = [...new Set(listed.stdout.split('\0').filter(Boolean))];
+	if (paths.length === 0) return true;
+	const input = paths.join('\0') + '\0';
+	for (const cached of [[], ['--cached']]) {
+		const result = await runGit(cwd, [...options, 'check-attr', ...cached, '-z', '--stdin', 'filter'], env, input);
+		if (result.code !== 0 || result.errorCode || result.stderr.trim() || !result.stdout.endsWith('\0')) return false;
+		const tokens = result.stdout.slice(0, -1).split('\0');
+		if (tokens.length !== paths.length * 3) return false;
+		for (let i = 0; i < paths.length; i++) {
+			if (tokens[i * 3] !== paths[i] || tokens[i * 3 + 1] !== 'filter' || tokens[i * 3 + 2] !== 'unspecified') return false;
+		}
+	}
+	return true;
 }
 
 function xdgGitDirectory(): string {
@@ -259,7 +316,7 @@ export async function inspectGit(
 		}
 		throw new HandoffError(
 			'GIT_INSPECTION_FAILED',
-			`无法检查 Git 仓库：${sanitizeAndRedact(stderr.split('\n')[0] ?? '').text || probe.errorCode || `exit ${String(probe.code)}`}`,
+			'无法检查 Git 仓库；请确认本地 Git 可执行文件和工作区状态。',
 		);
 	}
 	if (probe.stdout.trim() !== 'true') {
@@ -268,7 +325,7 @@ export async function inspectGit(
 
 	const top = await runGit(cwd, ['rev-parse', '--show-toplevel']);
 	if (top.code !== 0 || top.stdout.trim().length === 0) {
-		throw new HandoffError('GIT_INSPECTION_FAILED', `无法定位 Git 仓库根目录：${sanitizeAndRedact(top.stderr.trim()).text || 'git rev-parse failed'}`);
+		throw new HandoffError('GIT_INSPECTION_FAILED', '无法定位 Git 仓库根目录；请确认工作区状态。');
 	}
 	const repoRoot = await realpath(resolve(top.stdout.trim()));
 	const workspaceRoot = await realpath(cwd);
@@ -292,7 +349,7 @@ export async function inspectGit(
 	const [branchRun, commitRun, configRun, gitPaths, formatRun, ignoreRun] = await Promise.all([
 		runGit(repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
 		runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 'HEAD']),
-		runGit(repoRoot, ['config', '--null', '--list', '--no-includes'], discoveryEnv),
+		runGit(repoRoot, ['config', '--null', '--show-scope', '--list', '--no-includes'], discoveryEnv),
 		runGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-path', 'index', '--git-path', 'objects', '--git-path', 'info/exclude', '--git-path', 'info/attributes']),
 		runGit(repoRoot, ['rev-parse', '--show-object-format']),
 		runGit(repoRoot, ['config', '--no-includes', '--null', '--type=path', '--get', 'core.excludesfile'], discoveryEnv),
@@ -300,22 +357,26 @@ export async function inspectGit(
 	if (configRun.code !== 0 || gitPaths.code !== 0 || formatRun.code !== 0 || (ignoreRun.code !== 0 && ignoreRun.code !== 1) || ignoreRun.errorCode) {
 		return unavailable('无法安全读取 Git 配置或索引位置。', 'GIT_UNAVAILABLE');
 	}
-	const config = new Map<string, string>();
-	for (const row of configRun.stdout.split('\0')) {
-		const n = row.indexOf('\n');
-		if (row) config.set((n >= 0 ? row.slice(0, n) : row).toLowerCase(), n >= 0 ? row.slice(n + 1) : 'true');
-	}
-	// Disabling a content filter changes the meaning of Git status; fail
-	// closed instead of silently treating a filtered repository as clean.
-	if ([...config.keys()].some(key => /^filter\..+\.(clean|process|smudge|required)$/.test(key) ||
-		/^(include\.|includeif\.|core\.(attributesfile|sparsecheckout|splitindex|ignorestat)|extensions\.(worktreeconfig|partialclone))/.test(key))) {
-		return unavailable('Git 配置含内容过滤器、外部配置或无法安全复现的设置；为避免执行外部命令，未检查工作区状态。', 'GIT_UNAVAILABLE');
+	let entries: ConfigEntry[];
+	try { entries = await discoverConfig(repoRoot, configRun, discoveryEnv); }
+	catch { return unavailable('Git 配置含内容过滤器、外部配置或无法安全复现的设置；为避免执行外部命令，未检查工作区状态。', 'GIT_UNAVAILABLE'); }
+	const config = new Map(entries.map(row => [row.key, row.value]));
+	const systemLfs = entries.some(row => filterKey.test(row.key));
+	// A system LFS declaration is safe to omit only when no relevant file
+	// actually uses a filter. Never restore any filter command, even Git LFS.
+	if (systemLfs) {
+		try { xdgGitDirectory(); } // reject ambiguous default attribute location
+		catch { return unavailable('无法安全确认系统或全局 Git 属性规则。', 'GIT_UNAVAILABLE'); }
 	}
 	let ignoreSource: string;
 	try {
 		if (config.has('core.excludesfile')) {
-			if (ignoreRun.code !== 0 || !ignoreRun.stdout.endsWith('\0')) throw new Error('missing configured ignore');
-			ignoreSource = ignoreRun.stdout.slice(0, -1);
+			const effective = entries.filter(row => row.key === 'core.excludesfile').at(-1);
+			const resolvedIgnore = effective?.scope === 'system'
+				? await runGit(repoRoot, ['config', '--system', '--includes', '--null', '--type=path', '--get', 'core.excludesfile'], discoveryEnv)
+				: ignoreRun;
+			if (resolvedIgnore.code !== 0 || resolvedIgnore.errorCode || !resolvedIgnore.stdout.endsWith('\0')) throw new Error('missing configured ignore');
+			ignoreSource = resolvedIgnore.stdout.slice(0, -1);
 			if (!ignoreSource || !isAbsolute(ignoreSource)) throw new Error('relative ignore path');
 		} else {
 			if (ignoreRun.code !== 1) throw new Error('inconsistent ignore configuration');
@@ -355,7 +416,7 @@ export async function inspectGit(
 		const core = ['[core]', `repositoryformatversion = ${objectFormat === 'sha256' ? 1 : 0}`, 'bare = false'];
 		for (const key of ['filemode', 'ignorecase', 'symlinks', 'autocrlf', 'precomposeunicode']) {
 			const value = config.get('core.' + key);
-			if (value && /^(true|false|input|yes|no|0|1)$/i.test(value)) core.push(`${key} = ${value}`);
+			if (value && /^(true|false|input|yes|no|on|off|0|1)$/i.test(value)) core.push(`${key} = ${value}`);
 		}
 		if (objectFormat === 'sha256') core.push('[extensions]', 'objectformat = sha256');
 		await writeFile(join(sandbox, 'config'), core.join('\n') + '\n');
@@ -372,16 +433,31 @@ export async function inspectGit(
 				if (source === indexPath) await utimes(dest, info.atime, info.mtime);
 			} catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
 		}
-		const env = { GIT_DIR: sandbox, GIT_WORK_TREE: repoRoot, GIT_OBJECT_DIRECTORY: objectsPath! };
+		const env: NodeJS.ProcessEnv = { GIT_DIR: sandbox, GIT_WORK_TREE: repoRoot, GIT_OBJECT_DIRECTORY: objectsPath! };
+		const safeOptions = ['-c', 'core.excludesFile=' + isolatedIgnore];
+		if (systemLfs) {
+			// Restore ONLY native attribute-data discovery, not Git configuration.
+			// Git handles platform-specific default paths and precedence. Explicit
+			// core.attributesFile config is still rejected; no filter or external
+			// command is present in the isolated config, even if attributes race.
+			env.GIT_ATTR_NOSYSTEM = process.env.GIT_ATTR_NOSYSTEM;
+			env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+		}
 		const flags = await runGit(repoRoot, ['ls-files', '-v', '-z', '--', ...pathspec], env);
 		if (flags.code !== 0 || flags.errorCode || flags.stdout.split('\0').some(row => row.length > 0 && (!/^[A-Z] /.test(row) || /^S /.test(row)))) {
 			return unavailable('当前工作区含 assume-unchanged、skip-worktree 或无法确认的索引标记；未修改索引，无法完整核验。', 'GIT_UNAVAILABLE');
 		}
+		if (systemLfs && !(await noActiveFilters(repoRoot, safeOptions, pathspec, env))) {
+			return unavailable('当前工作区启用了 Git 内容过滤器或无法安全确认属性；未执行过滤器，无法完整核验。', 'GIT_UNAVAILABLE');
+		}
 		[statusRun, indexRun, treeRun] = await Promise.all([
-			runGit(repoRoot, ['-c', 'core.excludesFile=' + isolatedIgnore, '-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--find-renames', '--', ...pathspec], env),
+			runGit(repoRoot, [...safeOptions, '-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--find-renames', '--', ...pathspec], env),
 			runGit(repoRoot, ['ls-files', '--stage', '-z', '--', ...pathspec], env),
 			commit ? runGit(repoRoot, ['ls-tree', '-r', '-z', commit, '--', ...pathspec], env) : Promise.resolve(undefined),
 		]);
+		if (systemLfs && !(await noActiveFilters(repoRoot, safeOptions, pathspec, env))) {
+			return unavailable('Git 内容过滤器属性在核验期间变化或无法确认；未执行过滤器，无法完整核验。', 'GIT_UNAVAILABLE');
+		}
 		if (statusRun.code !== 0 || statusRun.errorCode || indexRun.code !== 0 || indexRun.errorCode ||
 			(treeRun !== undefined && (treeRun.code !== 0 || !!treeRun.errorCode || /^160000 /m.test(treeRun.stdout.replace(/\0/g, '\n')))) ||
 			/^160000 /m.test(indexRun.stdout.replace(/\0/g, '\n'))) {
@@ -410,7 +486,10 @@ export async function inspectGit(
 		rawFiles.some(file => sensitiveMetadata(file.path) || (file.originalPath !== undefined && sensitiveMetadata(file.originalPath)));
 	const index = indexRun.code === 0 && !indexRun.timedOut && indexRun.errorCode === undefined
 		? indexFingerprints(indexRun.stdout) : null;
-	const fingerprint = createWorktreeFingerprinter(await realpath(repoRoot), workspaceRoot, options.signal);
+	const modeValue = config.get('core.filemode') ?? 'true';
+	if (!/^(true|false|yes|no|on|off|0|1)$/i.test(modeValue)) return unavailable('无法确认 Git 可执行位配置，未采集文件。', 'GIT_UNAVAILABLE');
+	const trackFileMode = /^(true|yes|on|1)$/i.test(modeValue);
+	const fingerprint = createWorktreeFingerprinter(await realpath(repoRoot), workspaceRoot, trackFileMode, options.signal);
 	const files: GitFileChange[] = [];
 	for (const [i, file] of rawFiles.entries()) {
 		options.signal?.throwIfAborted();
@@ -424,7 +503,7 @@ export async function inspectGit(
 			...(redactOriginal ? { originalPath: `[REDACTED ORIGINAL PATH ${i + 1}]` } : {}),
 			fingerprints: {
 				index: skip || index === null ? null : index.get(file.path) ?? ABSENT_INDEX,
-				worktree: skip ? null : await fingerprint(file.path),
+				...(skip ? { worktree: null, worktreeMode: null } : await fingerprint(file.path)),
 			},
 		});
 	}

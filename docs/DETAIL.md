@@ -1,6 +1,9 @@
 # Handoff audit (dsh-handoff-audit)
 
-DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.2 unchanged.
+
+**v0.2.1 security update (unreleased):** Reject hardlinks, do not echo JSON fragments, use POSIX 0600 for handoff/temporary/backup files, and verify executable bits in Schema 1.3. Windows inherits directory ACLs; use a private workspace. Read 1.0–1.2; legacy dirty snapshots are unverifiable. Executable bits are out of scope when both Git configurations ignore them; different/unknown mode policies are unverifiable.
+
+DSH / Codex / Antigravity: [platform installation & cross-agent workflow](CROSS-AGENT.md). Shared core, native DSH tools, CLI and local stdio MCP. Schema 1.3 adds worktree mode validation; reads 1.0–1.2.
 
 `dsh-handoff-audit` lets DSH hand a development task to another AI Agent — or pick one up from Codex / Claude Code — through a standard local handoff file. The next Agent can understand progress, constraints, failed approaches and next steps without access to the original conversation.
 
@@ -41,7 +44,7 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 - **Hidden index flags:** detect scoped `assume-unchanged` and `skip-worktree` entries; fail closed as `unverified` / `unverifiable` without modifying the original index.
 - **Pair integrity:** new Markdown contains a SHA-256 marker binding it to the JSON; import and verify compare both contents and reject mismatched new pairs. Every JSON filename, including custom names, is checked against its sibling HANDOFF.md. Missing or unmarked companions remain readable with a warning but cannot establish full consistency. This is not a digital signature.
 - **Interrupted writes:** both outputs are staged under an exclusive `.dsh-handoff-write.lock` marker; ordinary overwrite failures attempt to restore the originals. Interrupted writes or failed rollback leave the marker to block import. After confirming no exporter is running, inspect hidden `.bak` backups in the same directory, restore or move incomplete outputs, remove the marker and export again. Two files cannot be replaced in one atomic transaction.
-- Exports use schema `1.2` and read legacy `1.0` and `1.1`; legacy workspace identity cannot be established and older plugins cannot read 1.2. No native Codex/Claude Code session restore.
+- Exports use schema `1.3` and read legacy `1.0`, `1.1` and `1.2`; legacy workspace identity cannot be established and older plugins cannot read 1.3. No native Codex/Claude Code session restore.
 - No cloud sync, UI panel, account/secret migration, or Codex/Claude Code native session import.
 - Runs only when a model calls a tool or a user invokes a slash command; nothing is exported in the background.
 
@@ -50,7 +53,7 @@ Non-Git workspaces still export a basic handoff, with Git information marked `un
 Install the directory or tarball into a DSH profile, for example:
 
 ```sh
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 ```
 
 On Desktop, use **Plugins** and add the local directory or package. Start a new session to use the tools. Slash commands require a profile that mounts the `commands` service.

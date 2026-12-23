@@ -29,7 +29,7 @@ test('完整链路：导出 → 导入 → 核验 → 继续修改后识别过�
 
 		const jsonPath = join(dir, '交接 目录', 'handoff.json');
 		const doc = JSON.parse(readFileSync(jsonPath, 'utf8'));
-		assert.equal(doc.schemaVersion, '1.2');
+		assert.equal(doc.schemaVersion, '1.3');
 		assert.equal(doc.git.commit, baseCommit);
 		assert.equal(doc.git.dirty, true);
 		assert.ok(doc.git.files.some((file) => file.path === '新 文件.txt' && file.untracked));
@@ -139,7 +139,7 @@ test('从 HANDOFF.md 导入会定位同目录 handoff.json；支持 CRLF/BOM 与
 		rmSync(join(dir, onlyMarkdownDir, 'handoff.json'));
 		await assert.rejects(
 			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/HANDOFF.md` }),
-			(error) => error && error.code === 'HANDOFF_JSON_MISSING',
+			(error) => error && error.code === 'HANDOFF_JSON_MISSING' && error.message.endsWith(`未找到 ${onlyMarkdownDir}/handoff.json。`),
 		);
 		await assert.rejects(
 			() => importHandoff(dir, { filePath: `${onlyMarkdownDir}/handoff.json` }),
@@ -237,4 +237,31 @@ test('自定义 JSON 名称仍核验同目录 Markdown；缺少或无标记配�
 		assert.equal(report.verdict,'unverifiable');
 		assert.equal(report.checks.find(c=>c.id==='handoffPair').status,'unverified');
 	} finally { cleanup(dir); }
+});
+
+test('handoff files, writer marker and rollback backups are owner-only on POSIX', {skip:process.platform==='win32'}, async ()=>{
+	const dir=makeTempDir('private-mode');
+	try {
+		const {statSync,chmodSync,readdirSync}=await import('node:fs');
+		const {writePair}=await import('../lib/export.js');
+		const {rename}=await import('node:fs/promises');
+		await exportHandoff(dir,{projectGoal:'private fixture'});
+		for(const f of ['HANDOFF.md','handoff.json']) {
+			assert.equal(statSync(join(dir,f)).mode & 0o777,0o600);
+			chmodSync(join(dir,f),0o644); // legacy permissions
+		}
+		const original=readFileSync(join(dir,'handoff.json'));
+		let writes=0;
+		await assert.rejects(()=>writePair(dir,[{name:'HANDOFF.md',content:'new md'},{name:'handoff.json',content:'new json'}],true,async (from,to)=>{
+			const hidden=readdirSync(dir).filter(n=>n.startsWith('.'));
+			assert.ok(hidden.some(n=>n.endsWith('.bak')));
+			for(const file of hidden)assert.equal(statSync(join(dir,file)).mode&0o777,0o600);
+			if(++writes===2)throw new Error('simulated replacement failure');
+			await rename(from,to);
+		}),e=>e.code==='OUTPUT_WRITE_FAILED');
+		assert.deepEqual(readFileSync(join(dir,'handoff.json')),original);
+		assert.equal(statSync(join(dir,'HANDOFF.md')).mode&0o777,0o600);
+		await exportHandoff(dir,{projectGoal:'replacement',overwrite:true});
+		for(const f of ['HANDOFF.md','handoff.json'])assert.equal(statSync(join(dir,f)).mode&0o777,0o600);
+	} finally {cleanup(dir);}
 });

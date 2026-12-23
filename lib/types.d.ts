@@ -1,6 +1,6 @@
-/** Public data shapes for handoff schema versions 1.0, 1.1 and 1.2. */
-export declare const SCHEMA_VERSION: "1.2";
-export type SchemaVersion = '1.0' | '1.1' | typeof SCHEMA_VERSION;
+/** Public data shapes for handoff schema versions 1.0 through 1.3. */
+export declare const SCHEMA_VERSION: "1.3";
+export type SchemaVersion = '1.0' | '1.1' | '1.2' | typeof SCHEMA_VERSION;
 export declare const HANDOFF_KIND: "dsh-handoff-audit";
 export declare const MAX_HANDOFF_BYTES: number;
 export type Verification = 'verified' | 'stated' | 'unverified';
@@ -26,6 +26,7 @@ export interface TestRecord {
     verification: Verification;
     evidence: string[];
 }
+export type WorktreeMode = 'executable' | 'non-executable' | 'not-tracked' | 'absent' | null;
 export interface GitFileChange {
     path: string;
     status: string;
@@ -38,6 +39,7 @@ export interface GitFileChange {
     fingerprints?: {
         index: string | null;
         worktree: string | null;
+        worktreeMode?: WorktreeMode;
     };
 }
 export interface GitSnapshot {

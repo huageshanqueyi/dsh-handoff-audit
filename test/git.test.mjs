@@ -217,7 +217,7 @@ test('敏感文件只记录 Git 元数据，不生成内容指纹；结果不得
 		writeFileSync(join(dir, '.env'), 'synthetic dummy value');
 		await exportHandoff(dir, baseExportArgs());
 		const doc = JSON.parse(readFileSync(join(dir, 'handoff', 'handoff.json'), 'utf8'));
-		assert.deepEqual(doc.git.files.find(file => file.path === '.env').fingerprints, { index: null, worktree: null });
+		assert.deepEqual(doc.git.files.find(file => file.path === '.env').fingerprints, { index: null, worktree: null, worktreeMode: null });
 		assert.equal(JSON.stringify(doc).includes('synthetic dummy value'), false);
 		const verdict = await verifyHandoff(dir, { filePath: 'handoff' });
 		assert.equal(verdict.verdict, 'unverifiable');
@@ -329,6 +329,7 @@ test('兄弟工作区：状态、暂存指纹、核验输出均只包含所选�
 		// path disclosure is allowed even in warnings and stale reasons.
 		doc.git.files.push({ path: 'app-private/sibling-secret-name.txt', status: 'M ', staged: true, unstaged: false, untracked: false, conflicted: false, fingerprints: { index: null, worktree: null } });
 		doc.schemaVersion = '1.1'; delete doc.git.workspacePath;
+		for (const file of doc.git.files) delete file.fingerprints.worktreeMode;
 		const { renderPairedMarkdown } = await import('../lib/pair.js');
 		writeFileSync(join(a, 'handoff', 'legacy.json'), JSON.stringify(doc));
 		writeFileSync(join(a, 'handoff', 'HANDOFF.md'), renderPairedMarkdown(doc));
@@ -479,4 +480,81 @@ test('全局配置发现不会启用外部过滤器或未经解析的 include', 
 		assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'unverified');
 		assert.equal(existsSync(marker), false);
 	} finally { process.env.GIT_CONFIG_GLOBAL=previous;cleanup(dir);cleanup(config); }
+});
+
+test('系统 Git LFS 默认声明和 include 不阻塞普通仓库，保留系统与全局忽略规则并检出 stale', async () => {
+	const dir = makeTempDir('system-lfs'), cfgDir = makeTempDir('system-lfs-config');
+	const previous = Object.fromEntries(['GIT_CONFIG_NOSYSTEM','GIT_CONFIG_SYSTEM','GIT_CONFIG_GLOBAL','XDG_CONFIG_HOME'].map(k=>[k,process.env[k]]));
+	try {
+		initRepo(dir); writeFileSync(join(dir,'tracked.txt'),'initial'); commitAll(dir);
+		const system = join(cfgDir,'system.gitconfig'), included=join(cfgDir,'included.gitconfig'), global=join(cfgDir,'global.gitconfig');
+		const ignore=join(cfgDir,'system-ignore'), globalIgnore=join(cfgDir,'global-ignore');
+		const marker=join(dir,'filter-ran'), node='"'+process.execPath.replaceAll('\\','/')+'"';
+		const clean=node+' -e "require(\'fs\').writeFileSync(\'filter-ran\',\'x\');process.stdin.pipe(process.stdout)"';
+		for(const file of [system,included,global]) writeFileSync(file,'');
+		writeFileSync(ignore,'system-private.txt\n');
+		writeFileSync(globalIgnore,'global-private.txt\n');
+		const set=(file,...args)=>git(dir,['config','--file',file,...args]);
+		set(system,'filter.lfs.clean',clean); set(system,'filter.lfs.smudge',clean);
+		set(system,'filter.lfs.process',clean); set(system,'filter.lfs.required','true');
+		set(system,'--add','include.path',included.replaceAll('\\','/'));
+		set(system,'--add','include.path',join(cfgDir,'absent-include').replaceAll('\\','/'));
+		set(included,'core.excludesFile',ignore.replaceAll('\\','/'));
+		Object.assign(process.env,{GIT_CONFIG_NOSYSTEM:'0',GIT_CONFIG_SYSTEM:system,GIT_CONFIG_GLOBAL:global,XDG_CONFIG_HOME:cfgDir});
+		writeFileSync(join(dir,'system-private.txt'),'secret');
+		const index=readFileSync(join(dir,'.git','index'));
+		const initial=await exportHandoff(dir,baseExportArgs());
+		assert.equal(initial.gitVerification,'verified',JSON.stringify(initial.warnings));
+		assert.deepEqual(JSON.parse(readFileSync(join(dir,'handoff','handoff.json'),'utf8')).git.files,[]);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		writeFileSync(join(dir,'tracked.txt'),'changed');
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'stale');
+		assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'verified');
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		assert.deepEqual(readFileSync(join(dir,'.git','index')),index);
+		assert.equal(existsSync(marker),false);
+		// Global core.excludesFile overrides the expanded system value.
+		set(global,'core.excludesFile',globalIgnore.replaceAll('\\','/'));
+		writeFileSync(join(dir,'global-private.txt'),'private');
+		assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'verified');
+		const doc=JSON.parse(readFileSync(join(dir,'handoff','handoff.json'),'utf8'));
+		assert.deepEqual(doc.git.files.map(x=>x.path).sort(),['system-private.txt','tracked.txt']);
+		assert.equal(existsSync(marker),false);
+	} finally { for(const [k,v] of Object.entries(previous)) { if(v===undefined) delete process.env[k];else process.env[k]=v; } cleanup(dir);cleanup(cfgDir); }
+});
+
+test('系统 LFS 例外不执行实际启用的过滤器，拒绝索引/工作树属性及不支持的系统配置', async () => {
+	const dir=makeTempDir('system-lfs-active'), cfgDir=makeTempDir('system-lfs-active-config');
+	const previous=Object.fromEntries(['GIT_CONFIG_NOSYSTEM','GIT_CONFIG_SYSTEM','GIT_CONFIG_GLOBAL','XDG_CONFIG_HOME'].map(k=>[k,process.env[k]]));
+	try {
+		initRepo(dir); writeFileSync(join(dir,'tracked.txt'),'initial'); commitAll(dir);
+		const system=join(cfgDir,'system.gitconfig'), global=join(cfgDir,'global.gitconfig'), marker=join(dir,'filter-ran');
+		writeFileSync(system,''); writeFileSync(global,'');
+		const node='"'+process.execPath.replaceAll('\\','/')+'"';
+		const clean=node+' -e "require(\'fs\').writeFileSync(\'filter-ran\',\'x\');process.stdin.pipe(process.stdout)"';
+		const set=(...args)=>git(dir,['config','--file',system,...args]);
+		set('filter.lfs.clean',clean); set('filter.lfs.required','true');
+		Object.assign(process.env,{GIT_CONFIG_NOSYSTEM:'0',GIT_CONFIG_SYSTEM:system,GIT_CONFIG_GLOBAL:global,XDG_CONFIG_HOME:cfgDir});
+		assert.equal((await exportHandoff(dir,baseExportArgs())).gitVerification,'verified');
+		const check=async()=>{
+			assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+			assert.equal((await exportHandoff(dir,baseExportArgs({overwrite:true}))).gitVerification,'unverified');
+			assert.equal(existsSync(marker),false);
+		};
+		writeFileSync(join(dir,'.gitattributes'),'*.txt filter=lfs\n');
+		await check();
+		git(dir,['add','.gitattributes']); // fixture Git ignores system config
+		unlinkSync(join(dir,'.gitattributes'));
+		await check(); // cached-only attributes
+		git(dir,['reset','--quiet','HEAD','--','.gitattributes']);
+		writeFileSync(join(dir,'.git','info','attributes'),'*.txt filter=lfs\n');
+		await check();
+		unlinkSync(join(dir,'.git','info','attributes'));
+		mkdirSync(join(cfgDir,'git'));writeFileSync(join(cfgDir,'git','attributes'),'*.txt filter=lfs\n');
+		await check(); // default global attribute data cannot be ignored
+		unlinkSync(join(cfgDir,'git','attributes'));
+		set('filter.other.clean',clean); await check();
+		set('--remove-section','filter.other');
+		set('includeIf.gitdir:elsewhere.path',join(cfgDir,'missing').replaceAll('\\','/'));await check();
+	} finally { for(const [k,v] of Object.entries(previous)) { if(v===undefined) delete process.env[k];else process.env[k]=v; } cleanup(dir);cleanup(cfgDir); }
 });

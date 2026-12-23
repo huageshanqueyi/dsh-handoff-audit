@@ -33,7 +33,11 @@ export async function withMcp(workspace, name, callback, bin = sourceBin) {
 		await client.connect(transport);
 		const list = await client.listTools();
 		assert.deepEqual(list.tools.map(t => t.name).sort(), ['handoff_export','handoff_import','handoff_verify']);
-		for (const t of list.tools) assert.equal(t.inputSchema.additionalProperties, false);
+		for (const t of list.tools) {
+			assert.equal(t.inputSchema.additionalProperties, false);
+			assert.equal(t.outputSchema?.type, 'object');
+			assert.equal(t.outputSchema.oneOf.length, 2, 'structured success and error schemas');
+		}
 		assert.equal(list.tools.some(t => 'workspace' in t.inputSchema.properties), false);
 		const call = async (op, args, expectError = false) => {
 			const result = await client.callTool({ name: 'handoff_' + op, arguments: args });

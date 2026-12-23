@@ -1,6 +1,6 @@
 import type { ExportResult, HandoffDocument, ImportResult, VerifyResult } from './types.js';
 /** Render the canonical HANDOFF.md artifact. */
-export declare function renderHandoffMarkdown(document: HandoffDocument): string;
+export declare function renderHandoffMarkdown(document: HandoffDocument, legacyPresentation?: boolean): string;
 /** Render the untrusted context returned by handoff_import. */
 export declare function renderImportedContext(document: HandoffDocument, sourcePath: string, redactedDuringImport: boolean): string;
 /** Render handoff_export's model-facing result. */

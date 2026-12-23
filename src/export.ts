@@ -1,6 +1,6 @@
 /** handoff_export implementation: collect Git state and write HANDOFF.md + handoff.json. */
 import { randomUUID } from 'node:crypto';
-import { lstat, open, rename, unlink, link, copyFile } from 'node:fs/promises';
+import { lstat, open, rename, unlink, link } from 'node:fs/promises';
 import { HandoffError } from './errors.js';
 import { inspectGit } from './git.js';
 import { PAIR_LOCK, renderPairedMarkdown } from './pair.js';
@@ -31,16 +31,17 @@ async function checkExistingTarget(target: string, display: string): Promise<boo
 	if (info.isSymbolicLink()) {
 		throw new HandoffError('PATH_SYMLINK_REJECTED', `输出文件是符号链接，已拒绝覆盖：${display}`);
 	}
+	if (info.nlink !== 1) throw new HandoffError('PATH_HARDLINK_REJECTED', '输出文件包含硬链接，已拒绝覆盖。');
 	if (!info.isFile()) {
 		throw new HandoffError('OUTPUT_NOT_REGULAR_FILE', `输出路径已存在但不是普通文件：${display}`);
 	}
 	return true;
 }
 
-async function writeExclusive(target: string, content: string, display: string): Promise<void> {
+async function writeExclusive(target: string, content: string | Buffer, display: string): Promise<void> {
 	let handle;
 	try {
-		handle = await open(target, 'wx');
+		handle = await open(target, 'wx', 0o600);
 		await handle.writeFile(content, 'utf8');
 		await handle.sync();
 	} catch (error) {
@@ -53,6 +54,35 @@ async function writeExclusive(target: string, content: string, display: string):
 	} finally {
 		await handle?.close().catch(() => undefined);
 	}
+}
+
+// Copy an exact, bounded backup to a newly created owner-only file. Never
+// use copyFile: it can preserve the old file's broader permissions and follow
+// a source replaced with a link between checking and copying.
+async function backupExclusive(source: string, target: string, display: string): Promise<void> {
+	const before = await lstat(source);
+	if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) throw new HandoffError('PATH_HARDLINK_REJECTED', '原交接文件不是独立的普通文件，已拒绝覆盖。');
+	if (before.size > MAX_HANDOFF_BYTES) throw new HandoffError('HANDOFF_TOO_LARGE', '已有交接文件超过 1 MiB，无法安全备份。');
+	const handle = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink !== 1 || info.dev !== before.dev || info.ino !== before.ino || info.size > MAX_HANDOFF_BYTES) throw new HandoffError('OUTPUT_INSPECTION_FAILED', '已有交接文件发生变化或无法安全备份。');
+		const data = Buffer.alloc(MAX_HANDOFF_BYTES + 1);
+		let length = 0;
+		while (length < data.length) {
+			const { bytesRead } = await handle.read(data, length, data.length - length, null);
+			if (!bytesRead) break;
+			length += bytesRead;
+		}
+		const after = await handle.stat();
+		const final = await lstat(source);
+		if (length > MAX_HANDOFF_BYTES || length !== info.size || after.nlink !== 1 || final.nlink !== 1 ||
+			!final.isFile() || final.isSymbolicLink() || final.dev !== info.dev || final.ino !== info.ino ||
+			after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) {
+			throw new HandoffError('OUTPUT_INSPECTION_FAILED', '已有交接文件在备份期间发生变化。');
+		}
+		await writeExclusive(target, data.subarray(0, length), display);
+	} finally { await handle.close(); }
 }
 
 // Two paths cannot be atomically renamed together. A persistent writer marker
@@ -78,7 +108,7 @@ export async function writePair(
 			await writeExclusive(target.temp, target.content, target.name);
 			if (target.existed) {
 				target.backup = childPath(outputDir, `.${target.name}.${randomUUID()}.bak`);
-				await copyFile(target.absolute, target.backup, constants.COPYFILE_EXCL);
+				await backupExclusive(target.absolute, target.backup, target.name);
 			}
 		}
 		for (const target of targets) {
@@ -157,7 +187,7 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	if (git.verification === 'unverified') {
 		warnings.push(git.reason ?? '无法核实 Git 信息，已在交接文件中标明为 unverified。');
 	}
-	if (git.metadataRedacted || git.files.some(file => !file.fingerprints || file.fingerprints.index === null || file.fingerprints.worktree === null)) {
+	if (git.metadataRedacted || git.files.some(file => !file.fingerprints || file.fingerprints.index === null || file.fingerprints.worktree === null || file.fingerprints.worktreeMode === null)) {
 		warnings.push('部分 Git 元数据或文件指纹无法安全采集；核验可能返回 unverifiable。');
 	}
 	if (redactionApplied) {
