@@ -402,3 +402,9 @@ test('CLI and real SDK MCP never echo unknown field names or malformed input fra
 	const e=spawnSync(process.execPath,[sourceBin,'export','--workspace',dir],{input:token,encoding:'utf8',windowsHide:true});
 	assert.equal(e.status,1);assert.equal(e.stdout,'');check(JSON.parse(e.stderr),'INVALID_JSON');
 });
+
+test('CLI and real SDK MCP redact encoded query keys, original legacy pairs and safe errors', async t=>{
+	const dir=fixture(t),{renderPairedMarkdown}=await import('../lib/pair.js');
+	const {assertEncodedQueryAdapters}=await import('./encoded-query-regression.mjs');
+	await assertEncodedQueryAdapters(dir,renderPairedMarkdown);
+});

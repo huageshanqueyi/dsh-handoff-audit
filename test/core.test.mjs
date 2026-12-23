@@ -398,6 +398,71 @@ test('URI authority scanner covers RFC userinfo punctuation, percent escapes, re
 	}
 });
 
+test('URL query keys use one tolerant form decode, retaining raw keys, order and non-secret URL components', () => {
+	const cases = [
+		['https://example.invalid/?token=RawFixture&mode=read', 'https://example.invalid/?token=[REDACTED]&mode=read'],
+		['https://example.invalid/?%74oken=SyntheticQueryCredential', 'https://example.invalid/?%74oken=[REDACTED]'],
+		['https://example.invalid/?api%5Fkey=SyntheticQueryCredential', 'https://example.invalid/?api%5Fkey=[REDACTED]'],
+		['HTTPS://EXAMPLE.invalid:443/a%2fb?%54%4f%4B%45%4e=One&ApI%5fKeY=Two&%74oken=Three&empty=&mode=Read+Only#section', 'HTTPS://EXAMPLE.invalid:443/a%2fb?%54%4f%4B%45%4e=[REDACTED]&ApI%5fKeY=[REDACTED]&%74oken=[REDACTED]&empty=&mode=Read+Only#section'],
+		['https://example.invalid/?%74oken=A%26B%23C%3dD+E&normal=a%26b%3Dc&%74oken=%ZZbad#%61ccess_token=Fragment', 'https://example.invalid/?%74oken=[REDACTED]&normal=a%26b%3Dc&%74oken=[REDACTED]#%61ccess_token=[REDACTED]'],
+		['https://example.invalid/?%ZZ=ordinary&%FF=badutf8&token%=ordinary&%2574oken=once&to+ken=space&api%2Bkey=plus&tokenizer=yes&%74oken=%', 'https://example.invalid/?%ZZ=ordinary&%FF=badutf8&token%=ordinary&%2574oken=once&to+ken=space&api%2Bkey=plus&tokenizer=yes&%74oken=[REDACTED]'],
+		['https://example.invalid/?cookie=CookieFixture&mode=read&%70assword=SecretFixture&flag', 'https://example.invalid/?cookie=[REDACTED]&mode=read&%70assword=[REDACTED]&flag'],
+		['https://example.invalid/?redirect=https://nested.invalid/a?%74oken=NestedFixture&mode=read', 'https://example.invalid/?redirect=https://nested.invalid/a?%74oken=[REDACTED]&mode=read'],
+		['https://example.invalid/?%74oken=https://nested.invalid/a?%61pi_key=NestedFixture&mode=read', 'https://example.invalid/?%74oken=[REDACTED]&mode=read'],
+		['https://example.invalid/?redirect=https%3A%2F%2Fnested.invalid%2F%3Fmode%3Dread&x=1', 'https://example.invalid/?redirect=https%3A%2F%2Fnested.invalid%2F%3Fmode%3Dread&x=1'],
+		['https://example.invalid/?%78-amz-%73ignature=SignedFixture&normal=%E4%B8%AD%E6%96%87&%74oken=', 'https://example.invalid/?%78-amz-%73ignature=[REDACTED]&normal=%E4%B8%AD%E6%96%87&%74oken=[REDACTED]'],
+	];
+	for (const [input, expected] of cases) {
+		assert.equal(redactSecrets(input), expected);
+		assert.equal(redactSecrets(expected), expected);
+	}
+});
+
+test('shared core redacts encoded query credentials and accepts only the original historical pair', async () => {
+	const {initRepo,commitAll}=await import('./helpers.mjs');
+	const {importHandoff,verifyHandoff}=await import('../lib/core.js');
+	const {renderPairedMarkdown}=await import('../lib/pair.js');
+	const {renderHandoffMarkdown}=await import('../lib/markdown.js');
+	const dir=makeTempDir('legacy-encoded-query');
+	try {
+		initRepo(dir);writeFileSync(join(dir,'source.txt'),'demo');commitAll(dir);
+		const secret='SyntheticQueryCredential';
+		const uri='https://example.invalid/?%74oken='+secret+'&api%5Fkey='+secret+'&mode=read';
+		const checked='https://example.invalid/?%74oken=[REDACTED]&api%5Fkey=[REDACTED]&mode=read';
+		const safe=value=>assert.equal(JSON.stringify(value).includes(secret),false);
+		const result=await exportHandoff(dir,baseExportArgs({projectGoal:uri}));
+		assert.equal(result.redactionApplied,true);safe(result);
+		const json=join(dir,'handoff','handoff.json'),md=join(dir,'handoff','HANDOFF.md');
+		const raw=JSON.parse(readFileSync(json,'utf8'));
+		assert.equal(raw.project.goal.text,checked);
+		safe(raw);safe(readFileSync(md,'utf8'));
+		const imported=await importHandoff(dir,{filePath:'handoff'});safe(imported);
+		assert.equal(imported.untrusted,true);
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'current');
+		raw.project.goal.text=uri;raw.security.redactionApplied=false;
+		const rawJson=JSON.stringify(raw),originalMarkdown=renderPairedMarkdown(raw);
+		writeFileSync(json,rawJson);writeFileSync(md,originalMarkdown);
+		const legacy=await importHandoff(dir,{filePath:'handoff'});
+		assert.equal(legacy.untrusted,true);safe(legacy);
+		assert.ok(legacy.warnings.some(x=>x.includes('重新导出')));
+		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
+		assert.equal(readFileSync(json,'utf8'),rawJson);assert.equal(readFileSync(md,'utf8'),originalMarkdown);
+		const sanitized=validateHandoffDocument(raw).document;
+		const marker=originalMarkdown.match(/\n<!-- dsh-handoff-pair-v1: [a-f0-9]{64} -->\n$/)[0];
+		const reject=async()=>{
+			for(const fn of [importHandoff,verifyHandoff]) await assert.rejects(()=>fn(dir,{filePath:'handoff'}),e=>{
+				assert.equal(e.code,'HANDOFF_PAIR_MISMATCH');safe(String(e));return true;
+			});
+		};
+		// A sanitized body with either the original or sanitized digest cannot
+		// authenticate the unchanged raw JSON, even though its values redact alike.
+		writeFileSync(md,renderHandoffMarkdown(sanitized)+marker);await reject();
+		writeFileSync(md,renderPairedMarkdown(sanitized));await reject();
+		writeFileSync(md,originalMarkdown.replace(secret,'DifferentQueryFixture'));await reject();
+		writeFileSync(md,originalMarkdown);writeFileSync(json,rawJson.replace(secret,'DifferentQueryFixture'));await reject();
+	} finally {cleanup(dir);}
+});
+
 test('shared core accepts only exact original Schema 1.3 pairs newly redacted, never just the sanitized rendering', async () => {
 	const {initRepo,commitAll}=await import('./helpers.mjs');
 	const {importHandoff,verifyHandoff}=await import('../lib/core.js');

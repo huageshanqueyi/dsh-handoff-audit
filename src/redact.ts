@@ -23,7 +23,8 @@ const UNQUOTED_PASSWORD = /\b(password|passwd|pwd)(["']?\s*[:=]\s*)([^\r\n,;]+)/
 const URI_SCHEME = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\//gi;
 const URI_END = /[\s<>"`\\]/;
 const AUTHORITY_END = /[/?#]/;
-const URL_SECRET_PARAM = /([?&#](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|password|passwd|pwd|sig|signature|auth|session|cookie|code|x-amz-signature|x-amz-credential)=)[^&#\s]*/gi;
+const URL_SECRET_KEY = /^(?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|password|passwd|pwd|sig|signature|auth|session|cookie|code|x-amz-signature|x-amz-credential)$/i;
+const URL_PARAM_START = /[?&#]([^?&#=\s]*)=/g;
 const ANSI = /\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/g;
 const DISALLOWED_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g;
 const CHINESE_SECRET = /(密码|密钥|令牌)(\s*[:：=]\s*)[^\r\n]+/g;
@@ -32,8 +33,8 @@ const CHINESE_SECRET = /(密码|密钥|令牌)(\s*[:：=]\s*)[^\r\n]+/g;
  * Walk URI spans in arbitrary text. For the authority pass, a second scheme
  * starts its own span even inside a query or adjacent quoted expression. For
  * whole-query masking, keep nested URIs within the outer span. Each span is
- * scanned at most once, with no decoding or URL
- * canonicalisation (which could change hosts or split percent-encoded data).
+ * scanned at most once per pass, without URL canonicalisation or decoding
+ * entire URI spans (which could change hosts or split percent-encoded data).
  */
 function mapUris(text: string, transform: (uri: string, schemeLength: number) => string, splitNested = true): string {
 	const starts = [...text.matchAll(URI_SCHEME)];
@@ -67,6 +68,33 @@ function redactAuthority(uri: string, schemeLength: number): string {
 }
 
 /**
+ * Identify sensitive query/fragment keys using form-query decoding exactly
+ * once (percent escapes, + as space, tolerant of malformed escapes/UTF-8).
+ * Preserve the original raw key and all delimiters; do not parse/reserialize
+ * the whole URI or decode its values. A literal nested URI can have its own
+ * query start, so do not consume a non-sensitive parameter's value here.
+ */
+function redactUrlParams(uri: string, hold: (value: string) => string): string {
+	const parts: string[] = [];
+	let cursor = 0;
+	for (const match of uri.matchAll(URL_PARAM_START)) {
+		const start = match.index!;
+		if (start < cursor) continue;
+		const key = match[1]!;
+		const decodedKey = new URLSearchParams('k=' + key).get('k') ?? '';
+		if (!URL_SECRET_KEY.test(decodedKey)) continue;
+		let end = start + match[0].length;
+		while (end < uri.length && uri[end] !== '&' && uri[end] !== '#') end++;
+		// Hold the raw key as well as its masked value so generic text patterns
+		// (especially Cookie assignments) cannot consume following parameters.
+		parts.push(uri.slice(cursor, start + 1), hold(key + '=[REDACTED]'));
+		cursor = end;
+	}
+	parts.push(uri.slice(cursor));
+	return parts.join('');
+}
+
+/**
  * Redact common credentials and sensitive URL parts from arbitrary text.
  * The function is idempotent and deterministic.
  */
@@ -85,6 +113,10 @@ export function redactSecrets(text: string): string {
 	result = result.replace(PRIVATE_KEY_OPEN, () => hold('[REDACTED PRIVATE KEY]'));
 	// Mask authority before generic key/value patterns can split userinfo.
 	result = mapUris(result, redactAuthority);
+	// Mask URL parameters before generic whole-value patterns. Keep nested
+	// URI values in the outer span so sensitive URL-valued parameters are
+	// masked in full, including any embedded host or path.
+	result = mapUris(result, uri => redactUrlParams(uri, hold), false);
 	// Process whole-value forms before replacing token-like substrings.
 	result = result.replace(QUOTED_SECRET_KV, (_match, key: string, separator: string, value: string) =>
 		`${key}${separator}${hold(value[0] + '[REDACTED]' + value[0])}`);
@@ -94,10 +126,9 @@ export function redactSecrets(text: string): string {
 	result = result.replace(AUTH_HEADER, (_match, prefix: string, scheme: string) => hold(`${prefix}${scheme} [REDACTED]`));
 	result = result.replace(BEARER, (_match, scheme: string) => `${scheme} ${hold('[REDACTED]')}`);
 	result = result.replace(COOKIE_HEADER, (_match, prefix: string) => `${prefix}${hold('[REDACTED]')}`);
-	// The authority pass already handled nested URI credentials. Here preserve
-	// the original query-value boundary so even a URL-valued secret parameter
-	// is masked in full, rather than exposing the embedded host or path.
-	result = mapUris(result, uri => hold(uri.replace(URL_SECRET_PARAM, '$1[REDACTED]')), false);
+	// Protect URI spans from prose key/value patterns; the URL-specific pass
+	// already masked their sensitive parameters and generic token patterns.
+	result = mapUris(result, uri => hold(uri), false);
 	result = result.replace(UNQUOTED_PASSWORD, (match, key: string, separator: string, value: string) => {
 		if (/^\uE000\d+\uE001\s*$/.test(value) || /^\[REDACTED(?: TOKEN| JWT| PRIVATE KEY)?\]\s*$/.test(value)) return match;
 		return `${key}${separator}${hold('[REDACTED]')}`;

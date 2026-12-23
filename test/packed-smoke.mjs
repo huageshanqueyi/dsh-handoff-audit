@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { assertEncodedQueryAdapters } from './encoded-query-regression.mjs';
 import { baseExportArgs, cleanup, commitAll, initRepo, makeTempDir } from './helpers.mjs';
 import { cli, withMcp } from './adapter-helpers.mjs';
 
@@ -77,6 +79,8 @@ try {
 	},bin);
 	const malformed=spawnSync(process.execPath,[bin,'export','--workspace',workspace],{input:token,encoding:'utf8',windowsHide:true});
 	assert.equal(malformed.status,1);assert.equal(malformed.stdout,'');assert.equal(JSON.parse(malformed.stderr).code,'INVALID_JSON');safe(malformed.stderr);
+	const {renderPairedMarkdown}=await import(pathToFileURL(join(packageDir,'lib','pair.js')).href);
+	await assertEncodedQueryAdapters(workspace,renderPairedMarkdown,bin);
 	assert.ok(existsSync(join(packageDir,'skills','handoff-audit','SKILL.md')));
 	console.log('Installed npm tarball: CLI bin, UTF-8 project, real SDK MCP import/verify/stale/re-export, CLI return handoff and credential/error regressions passed.');
 } finally {cleanup(install);}
