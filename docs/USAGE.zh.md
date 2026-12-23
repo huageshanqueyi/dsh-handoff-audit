@@ -16,15 +16,17 @@
 
 ## 2. 安装
 
-要求 Node.js `^22.19.0 || >=24.0.0`，DSH 兼容范围 `^0.3.0-rc.2`（已测试 `0.3.0-rc.2` 与 `0.3.0-rc.4`）。
+要求 Node.js `^22.19.0 || >=24.0.0`，DSH 兼容范围 `^0.3.0-rc.2`（已测试 `0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`）。
 
 ```sh
 # 从本地目录安装
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # 或从 GitHub Release / npm pack 生成的 tarball 安装
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+请将示例中的 `X.Y.Z` 替换为下载或构建的实际包版本（为获得安全修复，至少使用 0.2.1）。参见[版本选择与安装指南](INSTALL-DSH.md)。
 
 将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify` 三个工具。如果当前 profile 挂载了 `commands` 服务，也会出现三个斜杠指令。
 
@@ -263,7 +265,8 @@ npm run test:dsh -- /path/to/dsh-install
 
 # 真实隔离 profile 安装/调用/卸载测试
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.1.tgz
+# 将 X.Y.Z 替换为实际安装包版本
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 运行 `npm test` 时应确保 `git` 在 `PATH` 中，因为测试会在工作区内创建临时 Git 仓库。

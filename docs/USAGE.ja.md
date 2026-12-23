@@ -16,13 +16,15 @@
 
 ## 2. インストール
 
-Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2` と `0.3.0-rc.4` で確認済み）が必要です。
+Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.2`（`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` で確認済み）が必要です。
 
 ```sh
 dsh plugin --profile web add ./dsh-handoff-audit
 # または
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+例の `X.Y.Z` はダウンロードまたはビルドしたパッケージの実際のバージョン（セキュリティ修正のため 0.2.1 以上）に置き換えてください。[バージョン選択とインストール](INSTALL-DSH.md) 参照。
 
 デスクトップ版は「プラグイン」からローカルディレクトリまたはインストールパッケージを追加します。新しいセッションで 3 つのツールが利用できます。`commands` サービスがあるプロファイルではスラッシュコマンドも登録されます。
 
@@ -112,7 +114,8 @@ npm run build
 npm test
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.1.tgz
+# X.Y.Z は実際のパッケージバージョンに置き換え
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 `npm test` では `git` が `PATH` にある必要があります。

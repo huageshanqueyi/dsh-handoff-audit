@@ -2,16 +2,16 @@
 
 本项目使用 Codex 官方支持的本地 stdio MCP 与 Agent Skill；不是已上架的 Codex 插件。Codex CLI、桌面客户端或扩展的本地配置依宿主版本而异。要求本机 Node.js 22.19+ (22.x) 或 24+、Git、可访问项目的 Codex；不需要在本服务中配置 API Key。
 
-v0.2.1 已正式发布；从 npm 安装固定版本，或下载 Release tgz 离线使用（安装依赖时可能仍需要 registry / 已有缓存）。三个宿主均需升级后才能读取 Schema 1.3。
+从 [npm](https://www.npmjs.com/package/dsh-handoff-audit) 选择经验证的版本，或下载 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases) 中对应的 tgz 离线使用（安装依赖时可能仍需要 registry / 已有缓存）。至少使用 0.2.1，三个宿主推荐安装同一版本。Schema 1.3 兼容读取 1.0–1.2，旧版不一定能读取新格式；兼容范围和验收证据见 [跨平台测试范围](CROSS-AGENT.md)。
 
-## 1. 安装固定版本到独立工具目录（Windows 优先）
+## 1. 选择版本并安装到独立工具目录（Windows 优先）
 
-**v0.2.1 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1)**。以下使用明确版本；也可以从 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1) 下载真实 tgz，或从 v0.2.1 标签构建并将安装命令中的包名替换为本地 tgz 路径。PowerShell 7（将 $workspace 替换为实际项目路径）：
+运行 `npm view dsh-handoff-audit dist-tags.latest` 或 `npm view dsh-handoff-audit versions --json` 查看版本。下方默认安装 npm 的 `latest`；先核对该版兼容性与安全说明，如需可复现的安装或匹配其他 Agent，请把 `latest` 改成已确认的准确版本号。也可将安装命令中的整个 package spec 替换为对应 Release tgz 路径（或从该版本发布标签构建）。PowerShell 7（将 $workspace 替换为实际项目路径）：
 
 ```powershell
 $tool = Join-Path $HOME "Tools/handoff-audit"
 $workspace = "C:\Projects\my project"
-npm install --prefix $tool --ignore-scripts dsh-handoff-audit@0.2.1
+npm install --prefix $tool --ignore-scripts dsh-handoff-audit@latest
 $entry = Join-Path $tool "node_modules/dsh-handoff-audit/lib/cli.js"
 $node = (Get-Command node).Source
 & $node $entry --version
@@ -19,15 +19,16 @@ codex mcp add handoff_audit_project -- $node $entry mcp --workspace $workspace
 codex mcp list
 ```
 
-安装依赖时 npm 可能访问 registry；启动后服务不访问网络。直接启动 node（不使用 npx/.cmd 或 shell 包装器），避免每次启动下载或 Windows 命令行转义问题。
+安装后核对 `--version` 的结果，确保与其他 Agent 一致。如果已有同名 MCP 配置，检查并保留原绑定范围，不要重复注册；升级包后更新同版 Skill 并重载宿主。安装依赖时 npm 可能访问 registry；启动后服务不访问网络。直接启动 node（不使用 npx/.cmd 或 shell 包装器），避免每次启动下载或 Windows 命令行转义问题。
 
 Linux/macOS：
 
 ```sh
 tool="$HOME/.local/share/handoff-audit"
 workspace="/absolute/path/to/project"
-npm install --prefix "$tool" --ignore-scripts dsh-handoff-audit@0.2.1
+npm install --prefix "$tool" --ignore-scripts dsh-handoff-audit@latest
 entry="$tool/node_modules/dsh-handoff-audit/lib/cli.js"
+node "$entry" --version
 codex mcp add handoff_audit_project -- "$(command -v node)" "$entry" mcp --workspace "$workspace"
 codex mcp list
 ```

@@ -16,15 +16,17 @@
 
 ## 2. Installation
 
-Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-rc.2` and `0.3.0-rc.4`).
+Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2` (tested on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`).
 
 ```sh
 # From a local checkout
 dsh plugin --profile web add ./dsh-handoff-audit
 
 # Or from the GitHub release / npm pack tarball
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 ```
+
+Replace `X.Y.Z` in the example with the downloaded or built package version (at least 0.2.1 for security fixes). See [version selection and installation](INSTALL-DSH.md).
 
 Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
 
@@ -168,7 +170,8 @@ npm test
 
 npm run test:dsh -- /path/to/dsh-install
 npm pack --pack-destination ./packs
-npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-0.2.1.tgz
+# Substitute the actual package version for X.Y.Z
+npm run test:profile -- /path/to/dsh-install ./packs/dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 `git` must be on `PATH` for `npm test`.

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-blue"></a>
+  <a href="https://www.npmjs.com/package/dsh-handoff-audit"><img alt="Latest npm version" src="https://img.shields.io/npm/v/dsh-handoff-audit"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -37,30 +37,35 @@ CLI: `handoff-audit export --workspace <絶対パス>`（標準入力の UTF-8 J
 | 項目 | 要件 |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | 宣言上の互換範囲：`^0.3.0-rc.2`。実機確認済み：`0.3.0-rc.2`、`0.3.0-rc.4` |
+| DeepSeek Harness | 宣言上の互換範囲：`^0.3.0-rc.2`。実機確認済み：`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` |
 | Git | 作業環境の検証に必要。Git 管理外でも引き継ぎファイルの出力は可能 |
 
 ### 2. インストール
 
-v0.2.1 は [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1) と [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1) で公開済みです。DSH に追加する際は、公開直後に旧版が選択される場合があるため、バージョンを明示してください。
+[npm の最新安定版](https://www.npmjs.com/package/dsh-handoff-audit) または [GitHub の最新 Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/latest) を推奨します。利用可能なバージョンと対象リリースの互換性情報を先に確認してください。
 
 ```sh
-dsh plugin --profile web add dsh-handoff-audit@0.2.1
+npm view dsh-handoff-audit dist-tags.latest
+npm view dsh-handoff-audit versions --json
 ```
 
-独立 CLI は `npm install -g dsh-handoff-audit@0.2.1` でインストールできます。Release の tgz をダウンロードするか、以下のように リリースタグからローカルパッケージを生成することも可能です。
+DSH ではホストに適合する検証済みのバージョンを指定します（`X.Y.Z` は上で確認した実際のバージョンに置き換え、安全性のため 0.2.1 以上を使用してください）。
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
-cd dsh-handoff-audit
-npm ci
-npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add dsh-handoff-audit@X.Y.Z
 ```
 
-**ソースの取得は不要です：** [v0.2.1 パッケージ](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/download/v0.2.1/dsh-handoff-audit-0.2.1.tgz) をダウンロードし、そのディレクトリで `dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz` を実行します。デスクトップのプロファイルが `desktop` の場合は置き換えてください。
+バージョンを省略した `dsh plugin --profile web add dsh-handoff-audit` も利用できます。DSH のデフォルト解決は公開からの経過時間やホストのポリシーに依存し（公開から 24 時間未満の版が選ばれない場合があります）、npm の `latest` とは異なります。インストール後に実際のバージョンを確認してください。
 
-`web` は実際に利用する DSH プロファイル名に置き換えてください。デスクトップ版では「プラグイン」画面から生成したローカルパッケージを追加できます。インストール後、新しい DSH セッションで 3 つのツールを利用できます。
+独立 CLI は `npm install -g --ignore-scripts dsh-handoff-audit@latest` でインストールできます。`latest` は検証済みの正確なバージョンに変更できます。**ソースの取得は不要です：** [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases) で対象の `.tgz` を選択・ダウンロードしてインストールします（`X.Y.Z` は実際のファイルのバージョンに置き換えてください）。
+
+```sh
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
+```
+
+ソースからのビルド、更新、Codex と Antigravity のインストールは各ガイドを参照してください。`web` は実際の DSH プロファイル名（例：`desktop`）に置き換えるか、デスクトップ版の「プラグイン」からローカルパッケージを追加してください。インストール後に新しいセッションを開始します。
+
+**異なるバージョン間の引き継ぎ：** 3 ホストで同じ検証済みパッケージのバージョンを使用することを推奨します（パッケージとホストのバージョンは別です）。現行 Schema 1.3 は 1.0–1.2 を読み込めますが、古いパッケージが新しい記録を読み込めるとは限らず、旧形式に完全な検証情報がない場合もあります。npm 最新版、宣言された互換範囲、プロトコル接続のいずれも全ホスト版の実測を保証しません。更新前に [互換性と検証範囲](docs/CROSS-AGENT.md) を確認し、機密情報のないプロジェクトで出力→読み込み→検証を試してください。
 
 ### 3. エクスポート・インポート・検証
 
@@ -134,7 +139,8 @@ Agent A は切り替え前に 2 ファイルを出力し、Agent B は JSON を�
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
+# X.Y.Z は npm pack が表示したバージョンに置き換え
+npm run check:pack -- ./dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 **v0.2.1 は 2026-12-23 に正式公開されました。** [マージ後の CI](https://github.com/huageshanqueyi/dsh-handoff-audit/actions/runs/51323895237) は 7/7、独立 Linux 自動テストは 70/70 に成功し、実際の tarball をインストールした CLI/SDK セキュリティ検証も通過しました。Linux、Windows、ARM64/Intel macOS、Node 22.19/24、実 DSH rc.2/rc.4（隔離プロファイルを含む）、実 Codex App Server の直接 MCP 呼び出しを検証しています。ユーザー提供の Windows Antigravity 2.42.0 の記録では、承認済みコミット `0bb952a`（公開ツリーと同一）で、機密パラメータ・通常パラメータの保持・旧ペア・基本往復を対象に 12 回のモデルによるネイティブ MCP 呼び出しが成功しました。過去の記録は[テスト範囲](docs/CROSS-AGENT.md)参照。

@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml"><img alt="Plugin CI" src="https://github.com/huageshanqueyi/dsh-handoff-audit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="CHANGELOG.md"><img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-blue"></a>
+  <a href="https://www.npmjs.com/package/dsh-handoff-audit"><img alt="Latest npm version" src="https://img.shields.io/npm/v/dsh-handoff-audit"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -35,30 +35,35 @@ CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录�
 | 项目 | 要求 |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | 仅使用 DSH 适配器时需要；声明兼容 `^0.3.0-rc.2`；已实际测试 `0.3.0-rc.2`、`0.3.0-rc.4` |
+| DeepSeek Harness | 仅使用 DSH 适配器时需要；声明兼容 `^0.3.0-rc.2`；已实际测试 `0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` |
 | Git | 用于工作区核验；非 Git 工作区仍可导出，但无法完整核验 |
 
 ### 2. 安装
 
-v0.2.1 已发布至 [npm](https://www.npmjs.com/package/dsh-handoff-audit/v/0.2.1) 与 [GitHub Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/tag/v0.2.1)。DSH 用户可明确指定版本安装（新版本刚发布时，DSH 的无版本号安装可能仍选择旧版本）：
+推荐使用 [npm 最新稳定版](https://www.npmjs.com/package/dsh-handoff-audit) 或 [GitHub 最新 Release](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/latest)。先检查可用版本及对应版本的兼容性说明：
 
 ```sh
-dsh plugin --profile web add dsh-handoff-audit@0.2.1
+npm view dsh-handoff-audit dist-tags.latest
+npm view dsh-handoff-audit versions --json
 ```
 
-独立 CLI 可使用 `npm install -g dsh-handoff-audit@0.2.1`。也可下载 Release 中的 `.tgz`，或从固定 Release 标签构建本地包：
+使用 DSH 时，明确指定已验证且适合你宿主的版本（将 `X.Y.Z` 替换为上一步确认的实际版本，安全起见至少使用 0.2.1）：
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/huageshanqueyi/dsh-handoff-audit.git
-cd dsh-handoff-audit
-npm ci
-npm pack
-dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
+dsh plugin --profile web add dsh-handoff-audit@X.Y.Z
 ```
 
-**无需克隆源码：** 下载 [v0.2.1 安装包](https://github.com/huageshanqueyi/dsh-handoff-audit/releases/download/v0.2.1/dsh-handoff-audit-0.2.1.tgz)，在下载目录运行 `dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz`；若使用桌面 profile，将 `web` 改成 `desktop`。
+也支持不指定版本的 `dsh plugin --profile web add dsh-handoff-audit`。DSH 的默认版本解析受发布时长与宿主策略影响（新版本发布不足 24 小时时可能仍选旧版），不等同于 npm 的 `latest`；安装后核对实际版本。
 
-将 `web` 替换为你正在使用的 DSH profile。桌面版也可从「插件」页添加生成的本地安装包。安装后新开 DSH 会话即可使用三个工具。
+独立 CLI 可使用 `npm install -g --ignore-scripts dsh-handoff-audit@latest`，或将 `latest` 改为已验证的准确版本。**无需克隆源码：** 从 [GitHub Releases](https://github.com/huageshanqueyi/dsh-handoff-audit/releases) 选择版本，下载对应的 `.tgz` 并安装（文件名中的 `X.Y.Z` 用实际下载文件的版本替换）：
+
+```sh
+dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
+```
+
+从源码构建、升级、Codex 和 Antigravity 安装等步骤见各平台指南。将 `web` 替换为实际 DSH profile（例如 `desktop`），或在桌面版「插件」页添加本地包，安装后新开会话。
+
+**多版本交接：** 三个 Agent 推荐使用同一个经验证的插件版本（包版本与宿主版本是两个不同概念）。当前 Schema 1.3 可兼容读取 1.0–1.2，但旧插件不一定能读新版记录，旧格式也可能缺少完整核验信息。不要把 npm 最新版、声明兼容范围或协议可连接误认为所有宿主版本均已实测；升级前查看 [兼容性与验收范围](docs/CROSS-AGENT.md)，并先用非敏感项目做一次导出→导入→核验。
 
 ### 3. 导出、导入与核验
 
@@ -138,7 +143,8 @@ dsh plugin --profile web add ./dsh-handoff-audit-0.2.1.tgz
 npm ci
 npm test
 npm pack
-npm run check:pack -- ./dsh-handoff-audit-0.2.1.tgz
+# 将 X.Y.Z 替换为 npm pack 输出的实际版本
+npm run check:pack -- ./dsh-handoff-audit-X.Y.Z.tgz
 ```
 
 **v0.2.1 已于 2026-12-23 正式发布。** [合并后 CI](https://github.com/huageshanqueyi/dsh-handoff-audit/actions/runs/51323895237) 7/7 通过；独立 Linux 70/70 自动化测试、实际 tarball 安装、CLI/SDK 安全回归通过。CI 覆盖 Linux、Windows、ARM64/Intel macOS、Node 22.19/24、真实 DSH rc.2/rc.4（含隔离 profile）及真实 Codex App Server 的直接 MCP 调用。用户提供的 Windows Antigravity 2.42.0 验收记录在获批提交 `0bb952a`（与发布树一致）完成 12 次模型原生 MCP 调用，覆盖敏感参数、正常参数保留、历史配对和基本闭环。此前版本及提交的验收记录见[测试范围](docs/CROSS-AGENT.md)。
