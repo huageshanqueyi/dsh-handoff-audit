@@ -5,6 +5,16 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-24
+
+### Compatibility
+- Publish the multi-version host compatibility work from PR #6. Keep the approved v0.2.1 audit runtime, dependency versions, workspace boundaries and Schema 1.3 unchanged.
+- Test real DeepSeek Harness 0.3.0-rc.2, rc.3, rc.4 and rc.5, with isolated profile installation and handoff checks on rc.4/rc.5. At release preparation, npm `latest` is rc.4 and `next` is rc.5; do not infer compatibility for untested prereleases.
+- Add experimental support for exactly DSH `0.4.0-alpha.1` after real native host, cross-adapter, and isolated profile install/handoff/uninstall tests; preserve single-workspace isolation. The alpha host requires Node `^24.22.3 || >=26.13.1`.
+- Exercise MCP protocol negotiation across four supported protocol revisions; verify installed tarballs, stale detection, redaction and path rejection.
+- Test real Codex CLI 0.150.0, 0.165.0 and 0.176.1 MCP discovery and 0.180.0 direct App Server calls. Verify Antigravity CLI 1.6.3 local registration, not authenticated model-selected calls. Historical Windows native Antigravity acceptance applies to the reviewed v0.2.1 runtime, not a fresh host test of this tarball.
+- Version-neutral Chinese, English and Japanese documentation and installation instructions; explicitly select a verified package release and retain the DSH release-age caveat.
+
 ## [0.2.1] - 2026-12-23
 
 ### Security

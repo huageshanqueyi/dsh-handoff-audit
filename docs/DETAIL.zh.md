@@ -64,6 +64,6 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 
 ## 兼容性与测试
 
-- 真实 DSH `0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` 原生宿主测试通过；rc.4 与 rc.5 已验证隔离 profile 安装与卸载。详见[验收范围](CROSS-AGENT.md)。
+- 真实 DSH `0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、实验性 `0.4.0-alpha.1`（真实宿主测试通过） 原生宿主测试通过；rc.4 与 rc.5 已验证隔离 profile 安装与卸载。详见[验收范围](CROSS-AGENT.md)。
 - `npm test` 覆盖单元、Git 临时仓库、导入导出往返、恶意交接文件、符号链接/目录穿越与凭据脱敏。
-- 要求 Node.js `^22.19.0 || >=24.0.0`；`engines.dsh` 为 `^0.3.0-rc.2`。
+- 要求 Node.js `^22.19.0 || >=24.0.0`；`engines.dsh` 为 `^0.3.0-rc.2 || 0.4.0-alpha.1`。

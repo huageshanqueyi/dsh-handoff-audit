@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5']
+        dsh: ['0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,10 +87,10 @@ jobs:
       - name: Real Host tools, slash commands and unload/reload
         run: npm run test:dsh -- ".dsh-test-${{ matrix.dsh }}"
       - name: Install pnpm for profile management
-        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5'
+        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5' || matrix.dsh == '0.4.0-alpha.1'
         run: npm install -g pnpm@12
       - name: Real isolated profile install, tool calls and uninstall
-        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5'
+        if: matrix.dsh == '0.3.0-rc.4' || matrix.dsh == '0.3.0-rc.5' || matrix.dsh == '0.4.0-alpha.1'
         shell: bash
         run: |
           set -euo pipefail
