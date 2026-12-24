@@ -66,4 +66,4 @@ See `docs/USAGE.md` for parameter tables, command syntax, JSON structure and wor
 
 - Real native host tests passed on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; isolated profile packaging was verified on rc.4 and rc.5. See [test scope](CROSS-AGENT.md).
 - `npm test` covers unit, temporary Git repository, round-trip, malicious handoff, symlink/traversal and credential-redaction cases.
-- Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2`.
+- Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2 || 0.4.0-alpha.1`.

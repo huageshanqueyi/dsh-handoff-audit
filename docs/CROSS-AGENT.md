@@ -43,6 +43,7 @@ PowerShell 7: `Get-Content -Raw -Encoding UTF8 C:/Temp/export-args.json | handof
 
 ### Real host and platform validation (2026-12-23)
 
+- DSH `0.4.0-alpha.1` (experimental, Node.js 24.24.0): native tools, slash commands, safe errors, CLI/SDK roundtrip and unload/reload passed on the actual npm host. The engine declaration is limited to this exact alpha; the existing single-workspace audit scope is unchanged. Isolated real profile CLI install, export/import/verify/continue, uninstall and tool absence checks also passed. No claim of multi-workspace aggregation. The host requires Node `^24.22.3 || >=26.13.1`.
 - DSH `0.2.2-rc.5`: the npm host installed, but the native acceptance harness could not load `@deepseek-ai/dsh-session-data-persisted` in that older host. Native compatibility is therefore not established. The DSH engine declaration is not broadened to 0.2.x or rc.1; the host-independent CLI/MCP entry points remain available when their own Node/Git and local-host requirements are met.
 - DSH `0.3.0-rc.3` and `0.3.0-rc.5`: real npm hosts passed native tool and slash command security-error checks, CLI/SDK roundtrips, and unload/reload. Additionally rc.5 passed isolated real profile CLI installation, export/import/verify/continue, uninstall and absence checks. The released v0.2.1 runtime uses the same core; see the updated CI matrix for ongoing regression coverage.
 

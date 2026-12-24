@@ -35,8 +35,10 @@ Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 arg
 | Component | Requirement |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | Declared range: `^0.3.0-rc.2`; tested with `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5` |
+| DeepSeek Harness | Declared range: `^0.3.0-rc.2 \|\| 0.4.0-alpha.1`; tested with `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; experimental `0.4.0-alpha.1` (native host tests passed) |
 | Git | Required for workspace verification; non-Git workspaces can still export a handoff |
+
+DSH rc.5 and alpha.1 hosts require Node.js `^24.22.3 || >=26.13.1`. Experimental support is pinned to alpha.1: native tools and isolated-profile installation, handoff and removal passed. The audit remains scoped to one workspace, not multi-workspace aggregation.
 
 ### 2. Installation
 
