@@ -22,7 +22,8 @@ const prefix = resolve(rawPrefix);
 const tarball = resolve(rawTarball);
 const dshCli = join(prefix, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
 const childScript = fileURLToPath(new URL('./dsh-profile-boot-child.mjs', import.meta.url));
-const profileName = 'handoff-profile-test';
+// DSH_HOME is disposable: test the actual Web profile used in the install guide.
+const profileName = 'web';
 const tempRoot = makeTempDir('profile');
 const home = join(tempRoot, 'home');
 const workspace = join(tempRoot, 'workspace');
@@ -37,6 +38,7 @@ writeFileSync(join(workspace, '中文 文件.txt'), '未跟踪\r\n');
 const env = {
 	...process.env,
 	DSH_HOME: home,
+	DSH_TELEMETRY_DISABLED: '1',
 	npm_config_store_dir: join(tempRoot, 'pnpm-store'),
 };
 // Ensure a locally installed pnpm (if the caller set PNPM_BIN) is found.
@@ -90,6 +92,11 @@ try {
 	const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'));
 	assert.ok(manifest.dependencies?.['dsh-handoff-audit'], 'package.json records the installed dependency');
 	assert.ok(manifest.dsh?.profile?.bundles?.includes('dsh-handoff-audit'), 'plugin bundle is selected in the profile');
+	const installedManifest = JSON.parse(readFileSync(join(profileDir, 'node_modules', 'dsh-handoff-audit', 'package.json'), 'utf8'));
+	const expectedManifest = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8'));
+	assert.equal(installedManifest.version, expectedManifest.version, 'installed package must be the candidate, not a registry fallback');
+	assert.equal(installedManifest.engines?.dsh, expectedManifest.engines?.dsh, 'installed package preserves exact compatibility range');
+
 
 	const dumpBefore = runCli(['--profile', profileName, '--dump-config']);
 	assert.ok(dumpBefore.includes('name: dsh-handoff-audit'), 'composed config includes the plugin row');

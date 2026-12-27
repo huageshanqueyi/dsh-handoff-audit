@@ -16,7 +16,7 @@
 
 ## 2. Installation
 
-Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2 || 0.4.0-alpha.1` (tested on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; experimental `0.4.0-alpha.1` (native host tests passed)).
+Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1` (tested on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; experimental exact versions `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1` (native host tests passed)).
 
 ```sh
 # From a local checkout

@@ -26,7 +26,9 @@ const environment = loadLayeredEnv('dsh');
 let ctx;
 let payload;
 try {
-	const booted = await runProfile({ environment, profile, patchFiles: [], args: [] });
+	// Keep the disposable Web host on loopback and avoid cross-job port collisions.
+	const args = profile === 'web' ? ['--host', '127.0.0.1', '--port', '0', '--no-open'] : [];
+	const booted = await runProfile({ environment, profile, patchFiles: [], args });
 	ctx = booted.ctx;
 	const toolNames = ['handoff_export', 'handoff_import', 'handoff_verify'];
 	const present = toolNames.filter((name) => ctx.tools?.get(name) !== undefined);
