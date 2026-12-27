@@ -5,6 +5,13 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-27
+
+### Compatibility
+- Add exact experimental support for DSH 0.4.0-alpha.2, 0.4.0-alpha.3 and 0.4.0-rc.1, retaining prior declared compatibility. Verify all three native tool and slash-command paths, safe errors, CLI/SDK MCP roundtrips and unload/reload; recheck 0.3.0-rc.5.
+- Verify the installable package in isolated DSH profiles with CLI install, independent export and continuation boots, current and stale states, uninstall, and absence checks; expand CI with the three actual host versions. No future preview compatibility implied.
+- Preserve the shared audit runtime, existing safety checks, Schema 1.3, CLI and Codex/Antigravity MCP adapters. Update Chinese, English and Japanese compatibility guidance.
+
 ## [0.2.2] - 2026-12-24
 
 ### Compatibility

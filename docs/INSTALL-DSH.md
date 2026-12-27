@@ -2,7 +2,7 @@
 
 DSH retains the three native tools and optional slash commands. Node.js 22.19+ (22.x) or 24+ and DSH 0.3.0-rc.2/rc.3/rc.4/rc.5 have passed native host tests. No MCP or separate Skill is required for these DSH native integrations. Older 0.2.x hosts are not certified (the 0.2.2-rc.5 acceptance harness found a missing host module); use the tested DSH releases or the independent CLI instead.
 
-**DSH 0.4.0-alpha.1（实验性）**：v0.2.2 精确声明支持该 alpha 版本，真实原生工具、斜杠命令及安全错误检查通过，隔离 profile 安装、导出、导入、核验、继续开发与卸载也通过。rc.5 与 alpha.1 宿主要求 Node.js `^24.22.3 || >=26.13.1`；仅核验当前工作区，不自动合并多个工作区，不代表所有未来 alpha 版本兼容。建议日常使用 npm `latest`（rc.4）或经验证的 `next`（rc.5）。
+**DSH 0.4.0 预览版（实验性）**：v0.2.3 精确声明支持 `0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3` 和 `0.4.0-rc.1`；真实原生工具、斜杠命令及安全错误检查通过，隔离 profile 安装、导出、导入、核验、继续开发与卸载通过。0.3.0-rc.5 和上述 0.4.0 宿主要求 Node.js `^24.22.3 || >=26.13.1`；仅核验当前工作区，不自动合并多个工作区，不代表所有未来预览版兼容。建议日常使用经验证的 npm `latest`（截至 2026-12-27 为 0.3.0-rc.5），预览版用于测试。
 
 ## 选择版本 / Choose a version
 
@@ -47,4 +47,4 @@ Use the same commands for a local package upgrade, replacing `web` with your act
 
 若文件已存在，只有用户批准更新交接对后才传入 `"overwrite":true`。不支持斜杠指令时调用同名下划线工具即可。导入后必须核验；遇到 stale/unverifiable/error 先核对工作区与文件对，不要盲目继续。详见 [使用文档](USAGE.zh.md) 和 [跨平台示例](CROSS-AGENT.md)。
 
-Uninstall from the chosen profile: `dsh plugin --profile web remove dsh-handoff-audit`. This does not delete handoff documents. DSH host tests use real rc.2/rc.3/rc.4/rc.5 registries; existing compatibility is retained, not an assertion about every DSH release.
+Uninstall from the chosen profile: `dsh plugin --profile web remove dsh-handoff-audit`. This does not delete handoff documents. DSH host tests use real 0.3.0-rc.2/rc.3/rc.4/rc.5 registries and the four exact 0.4.0 previews above; existing compatibility is retained, not an assertion about every DSH release.
