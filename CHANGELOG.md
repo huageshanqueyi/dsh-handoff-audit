@@ -5,6 +5,13 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] - 2026-12-27
+
+### Compatibility
+- Retain the prior 0.3 series and permit bounded forward installation from 0.4.0-alpha.1 through the 0.4.x series, excluding 0.5.0-0 and later; keep the actual eight-host CI matrix and distinguish admitted versions from verified runtimes. Use the real DSH compatibility evaluator for projected RC/stable range checks.
+- DSH-only registration/lifecycle checks fail closed, including partial registration and retained callbacks after unload. Missing Agent workspace resolution remains an error; keep core, Git safety, CLI/MCP, Schema 1.3 and dependency versions unchanged.
+- Update Chinese, English and Japanese installation and compatibility guidance.
+
 ## [0.2.3] - 2026-12-27
 
 ### Compatibility

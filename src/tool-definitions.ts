@@ -1,6 +1,6 @@
 /** DSH tool definitions for handoff_export, handoff_import and handoff_verify. */
 import { exportHandoff, importHandoff, verifyHandoff } from './core.js';
-import { safeToolError } from './errors.js';
+import { HandoffError, safeToolError } from './errors.js';
 import { renderExportResult, renderImportResult, renderVerifyReport } from './markdown.js';
 import { resolveWorkspaceDirectory, type ContextLike, type ExecutionLike } from './runtime.js';
 
@@ -8,7 +8,10 @@ import { EXPORT_PARAMETERS, FILE_PATH_PARAMETERS, EXPORT_OUTPUT_SCHEMA, IMPORT_O
 export { TOOL_NAMES } from './tool-spec.js';
 
 /** Build the three model-facing definitions for the current Host context. */
-export function createToolDefinitions(ctx: ContextLike): Array<Record<string, unknown>> {
+export function createToolDefinitions(ctx: ContextLike, isActive: () => boolean = () => true): Array<Record<string, unknown>> {
+	const requireActive = () => {
+		if (!isActive()) throw new HandoffError('OPERATION_FAILED', 'DSH 工具未处于活动状态；请使用已验证的宿主版本或重新加载插件。');
+	};
 	return [
 		{
 			name: 'handoff_export',
@@ -21,6 +24,7 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
 				try {
+					requireActive();
 					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
 					return await exportHandoff(directory, args, { signal });
 				} catch (error) {
@@ -39,6 +43,7 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
 				try {
+					requireActive();
 					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
 					return await importHandoff(directory, args, { signal });
 				} catch (error) {
@@ -57,6 +62,7 @@ export function createToolDefinitions(ctx: ContextLike): Array<Record<string, un
 			},
 			async execute(args: unknown, exec: ExecutionLike) {
 				try {
+					requireActive();
 					const { directory, signal } = await resolveWorkspaceDirectory(ctx, exec);
 					return await verifyHandoff(directory, args, { signal });
 				} catch (error) {

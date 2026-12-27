@@ -16,7 +16,9 @@
 
 ## 2. Installation
 
-Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1` (tested on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; experimental exact versions `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1` (native host tests passed)).
+Requires Node.js `^22.19.0 || >=24.0.0` and DSH `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0` (tested on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; tested preview versions `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1` (native host tests passed)).
+
+The install range admits later 0.4.x previews and stable releases, but only the listed real hosts have runtime acceptance. Incompatible tool registration, lifecycle or workspace APIs fail closed; Git verification is unchanged.
 
 ```sh
 # From a local checkout

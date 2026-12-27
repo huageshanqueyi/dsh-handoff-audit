@@ -15,28 +15,38 @@ export const inject = ['tools'];
 
 export function apply(ctx: ContextLike): void {
 	const tools = ctx.tools;
-	if (tools === undefined || typeof tools.register !== 'function') {
-		throw new Error('dsh-handoff-audit: tools service is unavailable');
+	if (tools == null || typeof tools.register !== 'function' || typeof ctx.effect !== 'function') {
+		throw new Error('dsh-handoff-audit: incompatible DSH tools/lifecycle service; use a verified host version');
 	}
+	// Never permit a partly-registered or unloaded callback to access files,
+	// even if a future Host's registration API no longer returns a disposer.
+	let active = false;
 
 	const registerTools = (): (() => void) => {
+		let ready = false;
 		const disposers: Array<() => void> = [];
 		try {
-			for (const definition of createToolDefinitions(ctx)) {
+			for (const definition of createToolDefinitions(ctx, () => active && ready)) {
 				const remove = tools.register!(definition);
-				if (typeof remove === 'function') disposers.push(remove);
+				if (typeof remove !== 'function') throw new Error('incompatible registration lifecycle');
+				disposers.push(remove);
 			}
-		} catch (error) {
+			ready = true;
+			active = true;
+		} catch {
+			active = false;
 			for (const remove of disposers.splice(0).reverse()) {
 				try {
 					remove();
 				} catch {
-					// Preserve the original registration failure.
+					// Cleanup continues for the remaining tools.
 				}
 			}
-			throw error;
+			throw new Error('dsh-handoff-audit: incompatible DSH tool registration; use a verified host version');
 		}
 		return () => {
+			ready = false;
+			active = false;
 			for (const remove of disposers.splice(0).reverse()) {
 				try {
 					remove();
@@ -47,12 +57,15 @@ export function apply(ctx: ContextLike): void {
 		};
 	};
 
-	if (typeof ctx.effect === 'function') {
-		ctx.effect(() => registerTools());
-	} else {
-		registerTools();
+	let disposeTools: (() => void) | undefined;
+	try {
+		ctx.effect(() => (disposeTools = registerTools()));
+	} catch {
+		active = false;
+		disposeTools?.();
+		throw new Error('dsh-handoff-audit: incompatible DSH tool registration/lifecycle; use a verified host version');
 	}
-	registerCommands(ctx);
+	registerCommands(ctx, () => active);
 }
 
 export { TOOL_NAMES };

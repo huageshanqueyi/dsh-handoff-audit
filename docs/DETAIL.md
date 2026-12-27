@@ -66,4 +66,6 @@ See `docs/USAGE.md` for parameter tables, command syntax, JSON structure and wor
 
 - Real native host tests passed on `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5`, and the exact previews `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, `0.4.0-rc.1`; isolated profile packaging was verified on rc.4, rc.5, and those four exact 0.4.0 previews. See [test scope](CROSS-AGENT.md).
 - `npm test` covers unit, temporary Git repository, round-trip, malicious handoff, symlink/traversal and credential-redaction cases.
-- Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1`.
+- Requires Node.js `^22.19.0 || >=24.0.0`; `engines.dsh` is `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`.
+
+Install eligibility extends to later 0.4.x previews/stable releases within the bounded range; this is not runtime certification. Required host capability failures stop registration or workspace operations; Git verification is unchanged.
