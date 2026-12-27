@@ -35,10 +35,10 @@ Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 arg
 | Component | Requirement |
 | --- | --- |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
-| DeepSeek Harness | Declared range: `^0.3.0-rc.2 \|\| 0.4.0-alpha.1 \|\| 0.4.0-alpha.2 \|\| 0.4.0-alpha.3 \|\| 0.4.0-rc.1`; tested with `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; experimental exact versions `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1` (native host tests passed) |
+| DeepSeek Harness | Declared installable range: `^0.3.0-rc.2 \|\| >=0.4.0-alpha.1 <0.5.0-0`; tested with `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; tested preview versions `0.4.0-alpha.1`, `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1` (native host tests passed) |
 | Git | Required for workspace verification; non-Git workspaces can still export a handoff |
 
-DSH 0.3.0-rc.5 and the listed 0.4.0 previews require Node.js `^24.22.3 || >=26.13.1`. Version 0.2.3 pins experimental support to those exact previews: native tools and isolated-profile installation, handoff and removal passed. The audit remains scoped to one workspace, not multi-workspace aggregation; other future previews are not certified.
+DSH 0.3.0-rc.5 and the listed tested 0.4.0 previews require Node.js `^24.22.3 || >=26.13.1`. Version 0.2.4 retains the 0.3 range and admits later 0.4.x previews and stable versions from 0.4.0-alpha.1 up to (but not including) 0.5.0-0. Install eligibility is not runtime certification: only the listed real hosts have acceptance evidence. Incompatible registration/lifecycle or workspace APIs fail closed, without weakening Git verification; the audit remains single-workspace.
 
 ### 2. Installation
 

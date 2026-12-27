@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
 	HandoffError,
+	apply,
 	exportHandoff,
 	normalizeExportArgs,
 	redactSecrets,
@@ -644,4 +645,72 @@ test('newly recognized URI credentials in an ignored legacy legend also prevent 
 		assert.ok(imported.warnings.some(x=>x.includes('脱敏')));
 		assert.equal((await verifyHandoff(dir,{filePath:'handoff'})).verdict,'unverifiable');
 	}finally{cleanup(dir);}
+});
+
+test('future DSH missing registration or lifecycle service fails closed before registration', () => {
+	let registrations = 0;
+	const register = () => { ++registrations; return () => {}; };
+	for (const ctx of [{}, {tools: null, effect() {}}, {tools: {}, effect() {}}, {tools: {register}}]) {
+		assert.throws(() => apply(ctx), /incompatible DSH tools\/lifecycle service/);
+	}
+	assert.equal(registrations, 0);
+});
+
+test('future DSH registration failure rolls back existing tools and disables dangling callbacks', async () => {
+	for (const missingDisposer of [true, false]) {
+		const registered = new Map();
+		const leaked = [];
+		const ctx = {
+			tools: { register(definition) {
+				if (registered.size === 1 && !missingDisposer) throw Error('synthetic internal host error');
+				registered.set(definition.name, definition);
+				leaked.push(definition);
+				if (registered.size === 2) return undefined;
+				return () => registered.delete(definition.name);
+			}},
+			effect(callback) { return callback(); },
+		};
+		assert.throws(() => apply(ctx), /incompatible DSH tool registration/);
+		assert.equal(registered.has('handoff_export'), false);
+		for (const definition of leaked) {
+			await assert.rejects(() => definition.execute({projectGoal:'must not run'}, {agent:{}}),
+				error => error instanceof HandoffError && error.code === 'OPERATION_FAILED');
+		}
+	}
+});
+
+test('DSH unload disables retained tool callbacks and missing workspace fails closed', async () => {
+	const tools = new Map();
+	let dispose;
+	apply({
+		tools: {register(definition) {
+			tools.set(definition.name, definition);
+			return () => tools.delete(definition.name);
+		}},
+		effect(callback) { dispose = callback(); },
+	});
+	assert.equal(tools.size, 3);
+	const execute = tools.get('handoff_export').execute;
+	await assert.rejects(() => execute({projectGoal:'must not run'}, {agent:{}}),
+		error => error instanceof HandoffError && error.code === 'WORKSPACE_UNAVAILABLE');
+	dispose();
+	assert.equal(tools.size, 0);
+	await assert.rejects(() => execute({projectGoal:'must not run'}, {agent:{}}),
+		error => error instanceof HandoffError && error.code === 'OPERATION_FAILED');
+});
+
+test('future DSH lifecycle activation throwing after the setup callback disables registrations', async () => {
+	const registered = new Map();
+	let leaked;
+	assert.throws(() => apply({
+		tools: {register(definition) {
+			registered.set(definition.name, definition);
+			if (definition.name === 'handoff_export') leaked = definition;
+			return () => registered.delete(definition.name);
+		}},
+		effect(callback) { callback(); throw Error('unexpected future host activation failure'); },
+	}), /incompatible DSH tool registration\/lifecycle/);
+	assert.equal(registered.size, 0);
+	await assert.rejects(() => leaked.execute({projectGoal:'must not run'}, {agent:{}}),
+		error => error instanceof HandoffError && error.code === 'OPERATION_FAILED');
 });

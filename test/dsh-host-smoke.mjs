@@ -38,6 +38,21 @@ const [
 ].map(load));
 
 const version = fromPrefix('@deepseek-ai/dsh/package.json').version;
+const { evaluatePluginCompatibility } = await load('@deepseek-ai/dsh-app-boot');
+assert.equal(typeof evaluatePluginCompatibility, 'function', 'real host compatibility evaluator exists');
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+for (const candidate of ['0.3.0-rc.2', '0.3.0-rc.5', '0.3.0-rc.99', '0.3.0', '0.3.1',
+	'0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0-rc.99',
+	'0.4.0', '0.4.1', '0.4.99', '0.4.1-alpha.1']) {
+	assert.equal(evaluatePluginCompatibility(manifest, {}, candidate), undefined, `real DSH evaluator must admit ${candidate}`);
+}
+for (const candidate of ['0.2.2-rc.5', '0.2.99', '0.3.0-rc.1', '0.4.0-alpha.0', '0.5.0-alpha.1', '0.5.0', '1.0.0']) {
+	const issue = evaluatePluginCompatibility(manifest, {}, candidate);
+	assert.equal(issue?.exempted, false, `real DSH evaluator must reject ${candidate}`);
+	assert.equal(issue.requirements['engines.dsh'], manifest.engines.dsh);
+}
+console.log(`DSH ${version}: actual host semver evaluator passes tested and hypothetical forward-range acceptance/rejection cases (not runtime certification).`);
+
 const workspace = makeTempDir('host');
 const previousCwd = process.cwd();
 

@@ -41,6 +41,11 @@ PowerShell 7: `Get-Content -Raw -Encoding UTF8 C:/Temp/export-args.json | handof
 - Stdio protocol regression separately negotiates MCP revisions `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`; each runs discovery, export/import, text fallback, current/stale, redaction and path rejection. This is protocol interoperability, not a claim that every host version has been tested.
 - SDK protocol integration exercises real independent child processes, all three directions, tampering, root replacement, traversal, global ignores, and hidden flags. DSH integration exercises actual 0.3.0-rc.2/rc.3/rc.4/rc.5 and exact 0.4.0-alpha.1/alpha.2/alpha.3/rc.1 hosts and cross-adapter registry calls. No SDK client role name is evidence of an authenticated Codex or Antigravity model session. Linux, Windows and native ARM64/Intel macOS CI run CLI, MCP and pack installation. Model-driven handoff and Antigravity UI are not verified by CI.
 
+### Bounded forward-install policy (v0.2.4)
+
+- DSH install range is `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`. The actual DSH app-boot compatibility evaluator (including prereleases) tests hypothetical later 0.4.0 RCs, stable 0.4.x, later 0.4.x previews and rejection of older/0.5+ versions, without claiming those hypothetical hosts were run.
+- CI retains the exact eight tested DSH hosts; the local candidate rechecks the actual current 0.3.0-rc.5 and 0.4.0-rc.1 hosts with the installable package. Missing tool-registration/lifecycle capabilities reject activation, failed partial registrations are rolled back where supported, and dangling callbacks cannot access files. Missing workspace resolution for an Agent remains an explicit error. No changes to Git safety, independent CLI/MCP, Schema 1.3 or authenticated model/UI acceptance.
+
 ### Additional DSH host validation (2026-12-27, v0.2.3)
 
 - Linux / Node 24.24.0 / official npm host packages: `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1`, plus regression on `0.3.0-rc.5`. Native tool export/import/verify, all slash commands, safe unknown-field/JSON errors, CLI/SDK MCP handoff, unload/reload passed. Isolated profile CLI install of the candidate tarball, separate boot processes with current→stale verification, continuation, CLI uninstall and tool absence also passed.

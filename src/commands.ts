@@ -87,36 +87,37 @@ async function runVerify(ctx: ContextLike, invocation: CommandInvocationLike): P
 }
 
 /** Build slash-command definitions bound to the plugin context. */
-export function createCommandDefinitions(ctx: ContextLike): Array<Record<string, unknown>> {
+export function createCommandDefinitions(ctx: ContextLike, isActive: () => boolean = () => true): Array<Record<string, unknown>> {
+	const inactive = (): CommandResultLike => ({ kind: 'error', text: 'DSH 插件未处于活动状态；请使用已验证的宿主版本或重新加载插件。' });
 	return [
 		{
 			name: 'handoff-export',
 			description: '从当前工作区导出 Agent 交接文件（HANDOFF.md 与 handoff.json）。参数为 JSON 对象。',
 			input: { hint: '{"projectGoal":"...","outputDir":"handoff"}' },
-			handler: (invocation: CommandInvocationLike) => runExport(ctx, invocation),
+			handler: (invocation: CommandInvocationLike) => isActive() ? runExport(ctx, invocation) : inactive(),
 		},
 		{
 			name: 'handoff-import',
 			description: '读取并校验交接文件，输出适合当前 Agent 继续工作的不可信上下文（不会自动执行或修改文件）。',
 			input: { hint: '<handoff.json 或目录路径>' },
-			handler: (invocation: CommandInvocationLike) => runImport(ctx, invocation),
+			handler: (invocation: CommandInvocationLike) => isActive() ? runImport(ctx, invocation) : inactive(),
 		},
 		{
 			name: 'handoff-verify',
 			description: '只读核验交接文件与当前工作区是否一致，报告过期、文件缺失和未提交改动。',
 			input: { hint: '<handoff.json 或目录路径>' },
-			handler: (invocation: CommandInvocationLike) => runVerify(ctx, invocation),
+			handler: (invocation: CommandInvocationLike) => isActive() ? runVerify(ctx, invocation) : inactive(),
 		},
 	];
 }
 
 /** Register slash commands only when the Host provides the optional commands service. */
-export function registerCommands(ctx: ContextLike): void {
+export function registerCommands(ctx: ContextLike, isActive: () => boolean = () => true): void {
 	if (typeof ctx.inject !== 'function') return;
 	try {
 		ctx.inject(['commands'], (scope) => {
-			if (scope.commands === undefined || typeof scope.commands.register !== 'function') return;
-			for (const definition of createCommandDefinitions(scope)) {
+			if (scope.commands == null || typeof scope.commands.register !== 'function' || typeof scope.effect !== 'function') return;
+			for (const definition of createCommandDefinitions(scope, isActive)) {
 				try {
 					const remove = scope.commands.register(definition);
 					if (typeof remove === 'function' && typeof scope.effect === 'function') {
