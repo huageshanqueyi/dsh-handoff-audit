@@ -30,7 +30,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 
 Replace `X.Y.Z` in the example with the downloaded or built package version (at least 0.2.1 for security fixes). See [version selection and installation](INSTALL-DSH.md).
 
-Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the three tools; matching slash commands appear when the profile mounts the `commands` service.
+Replace `web` with your profile name. On Desktop, use **Plugins** to add the local directory or tarball. Start a new session to see the five tools (including checkpoint and manifest); matching slash commands appear when the profile mounts the `commands` service.
 
 ## 3. Tools
 

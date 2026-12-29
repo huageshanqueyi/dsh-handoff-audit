@@ -82,6 +82,11 @@ try {
 	assert.equal(malformed.status,1);assert.equal(malformed.stdout,'');assert.equal(JSON.parse(malformed.stderr).code,'INVALID_JSON');safe(malformed.stderr);
 	const {renderPairedMarkdown}=await import(pathToFileURL(join(packageDir,'lib','pair.js')).href);
 	await assertEncodedQueryAdapters(workspace,renderPairedMarkdown,bin);
+
+ writeFileSync(join(workspace,'.gitignore'),'.dsh-handoff-checkpoints/\n');
+ assert.equal(cli(workspace,'checkpoint',{action:'acquire',owner:'packed-agent'},bin).status,0);
+ assert.equal(cli(workspace,'checkpoint',{action:'save',owner:'packed-agent',handoff:{projectGoal:'Packed checkpoint'}},bin).data.saved,true);
+ await withMcp(workspace,'packed-receiver',async call=>{assert.equal((await call('checkpoint',{action:'recover'})).verification.verdict,'current');const m=await call('manifest',{action:'capture',selectedFiles:['source.txt']});assert.equal((await call('manifest',{action:'verify',selectedFiles:['source.txt'],expected:m.manifest})).comparison.verdict,'current');await call('checkpoint',{action:'release',owner:'packed-agent'});},bin);
 	assert.ok(existsSync(join(packageDir,'skills','handoff-audit','SKILL.md')));
 	console.log('Installed npm tarball: CLI bin, UTF-8 project, real SDK MCP import/verify/stale/re-export, CLI return handoff and credential/error regressions passed.');
 } finally {cleanup(install);}

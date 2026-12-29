@@ -41,6 +41,7 @@ const version = fromPrefix('@deepseek-ai/dsh/package.json').version;
 const { evaluatePluginCompatibility } = await load('@deepseek-ai/dsh-app-boot');
 assert.equal(typeof evaluatePluginCompatibility, 'function', 'real host compatibility evaluator exists');
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, `actual DSH ${version} must satisfy declared host range`);
 for (const candidate of ['0.3.0-rc.2', '0.3.0-rc.5', '0.3.0-rc.99', '0.3.0', '0.3.1',
 	'0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0-rc.99',
 	'0.4.0', '0.4.1', '0.4.99', '0.4.1-alpha.1']) {
@@ -94,13 +95,13 @@ try {
 	const first = ctx.plugin(plugin);
 	await first;
 
-	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+	for (const name of ['handoff_checkpoint', 'handoff_export', 'handoff_import', 'handoff_manifest', 'handoff_verify']) {
 		assert.ok(ctx.tools.get(name), `${name} is registered on the real DSH tool registry`);
 	}
 	const descriptors = ctx.commands.list({});
 	assert.deepEqual(
 		descriptors.map((item) => item.name).sort(),
-		['handoff-export', 'handoff-import', 'handoff-verify'],
+		['handoff-checkpoint', 'handoff-export', 'handoff-import', 'handoff-manifest', 'handoff-verify'],
 		'optional slash commands are registered when the commands service exists',
 	);
 
@@ -246,16 +247,26 @@ try {
 	assert.equal(cli(workspace, 'export', report('Codex')).status, 0);
 	await dshReceive();
 
+ // Real DSH registry for new tools (no model/account). The storage is ignored explicitly.
+ writeFileSync(join(workspace,'.gitignore'),'.dsh-handoff-checkpoints/\n');
+ for(const args of [{action:'status'},{action:'acquire',owner:'native-dsh-1'},{action:'save',owner:'native-dsh-1',handoff:{projectGoal:'native checkpoint test'}}]){
+  const result=await callTool(ctx,'handoff_checkpoint',args);assert.equal(result.isError,false,textOf(result));assert.equal(result.value.ok,true);
+ }
+ const cp=await callTool(ctx,'handoff_checkpoint',{action:'recover'});assert.equal(cp.isError,false,textOf(cp));assert.equal(cp.value.verification.verdict,'current');
+ const captured=await callTool(ctx,'handoff_manifest',{action:'capture',selectedFiles:['src/index.ts']});assert.equal(captured.isError,false,textOf(captured));
+ const compared=await callTool(ctx,'handoff_manifest',{action:'verify',selectedFiles:['src/index.ts'],expected:captured.value.manifest});assert.equal(compared.isError,false,textOf(compared));assert.equal(compared.value.comparison.verdict,'current');
+ assert.equal((await callTool(ctx,'handoff_checkpoint',{action:'release',owner:'native-dsh-1'})).isError,false);
+
 	// 6. Unload and reload: tools and commands disappear and return cleanly.
 	await first.dispose();
-	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+	for (const name of ['handoff_checkpoint', 'handoff_export', 'handoff_import', 'handoff_manifest', 'handoff_verify']) {
 		assert.equal(ctx.tools.get(name), undefined, `${name} is removed on plugin unload`);
 	}
 	assert.equal(ctx.commands.find(fakeAgent, 'handoff-export'), undefined, 'slash command is removed on plugin unload');
 
 	const again = ctx.plugin(plugin);
 	await again;
-	for (const name of ['handoff_export', 'handoff_import', 'handoff_verify']) {
+	for (const name of ['handoff_checkpoint', 'handoff_export', 'handoff_import', 'handoff_manifest', 'handoff_verify']) {
 		assert.ok(ctx.tools.get(name), `${name} is registered again after reload`);
 	}
 	assert.ok(ctx.commands.find(fakeAgent, 'handoff-export'));

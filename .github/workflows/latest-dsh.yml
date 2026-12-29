@@ -1,0 +1,54 @@
+name: Latest DSH compatibility and dependency audit
+on:
+  schedule:
+    - cron: '35 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  latest-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [latest, alpha]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Resolve official DSH tag and run real host smoke
+        env:
+          DSH_TAG: ${{ matrix.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(npm view "@deepseek-ai/dsh@$DSH_TAG" version)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo 'Unexpected DSH version response'; exit 1
+          fi
+          echo "DSH $DSH_TAG = $version"
+          case "$version" in
+            0.3.0-rc.*|0.3.*|0.4.*) ;;
+            *) echo 'DSH is outside the supported series; maintainer review required.'; exit 1 ;;
+          esac
+          npm install --prefix "$RUNNER_TEMP/dsh-latest" "@deepseek-ai/dsh@$version" --no-audit --no-fund
+          npm run test:dsh -- "$RUNNER_TEMP/dsh-latest"
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high

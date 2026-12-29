@@ -1,6 +1,6 @@
 {
   "name": "dsh-handoff-audit",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Local cross-agent handoff audit for DeepSeek Harness, OpenAI Codex and Google Antigravity (DSH, CLI and stdio MCP).",
   "type": "module",
   "main": "lib/index.js",
@@ -60,7 +60,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test test/core.test.mjs test/security.test.mjs test/git.test.mjs test/roundtrip.test.mjs test/adapters.test.mjs",
+    "test": "npm run build && node --test test/core.test.mjs test/security.test.mjs test/git.test.mjs test/roundtrip.test.mjs test/adapters.test.mjs test/checkpoint.test.mjs test/workspace-manifest.test.mjs",
     "test:dsh": "npm run build && node test/dsh-host-smoke.mjs",
     "test:profile": "npm run build && node test/dsh-profile-smoke.mjs",
     "check:pack": "node scripts/check-pack.mjs",

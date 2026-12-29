@@ -5,8 +5,11 @@ export interface GitInspection {
     repoRoot?: string;
     repositoryName?: string;
     unavailableCode?: 'NOT_GIT_REPOSITORY' | 'GIT_UNAVAILABLE';
+    gitExecutableMissing?: boolean;
     /** Repository-relative prefix of the canonical workspace (empty at root). */
     workspacePrefix?: string;
+    /** Internal caller-selected directory has tracked entries; no filenames disclosed. */
+    reservedDirectoryTracked?: boolean;
 }
 /**
  * Inspect the repository containing `cwd` without modifying it.
@@ -15,6 +18,7 @@ export interface GitInspection {
  */
 export declare function inspectGit(cwd: string, options?: {
     excludeAbsolutePaths?: readonly string[];
+    reservedAbsoluteDirectory?: string;
     signal?: AbortSignal;
 }): Promise<GitInspection>;
 /** Whether `ancestor` is an ancestor of `descendant`; null when Git could not decide. */

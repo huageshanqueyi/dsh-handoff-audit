@@ -5,6 +5,15 @@ All notable changes to `dsh-handoff-audit` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
+
+## 0.3.0 (candidate)
+
+- Add append-only local checkpoints, cooperative per-session ownership, explicit takeover and historical context recovery.
+- Add opt-in standalone watcher for changed verified Git state; never reads private chat, invokes models, or generates new progress claims.
+- Add explicit-file SHA-256 manifests for non-Git byte comparison without weakening Git or pair integrity.
+- Preserve legacy schema 1.0–1.3 compatibility and original three operations; new DSH/MCP/CLI operation schemas and regression coverage.
+- Cross-device transfer remains user-controlled; no distributed locking or cloud upload. See `docs/CHECKPOINTS.md`.
+
 ## [0.2.4] - 2026-12-27
 
 ### Compatibility

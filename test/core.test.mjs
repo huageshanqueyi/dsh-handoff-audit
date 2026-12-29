@@ -296,7 +296,7 @@ test('斜杠指令注册、执行与清理', async () => {
 			},
 		};
 		registerCommands(ctx);
-		assert.deepEqual([...commands.keys()].sort(), ['handoff-export', 'handoff-import', 'handoff-verify']);
+		assert.deepEqual([...commands.keys()].sort(), ['handoff-checkpoint', 'handoff-export', 'handoff-import', 'handoff-manifest', 'handoff-verify']);
 		const signal = new AbortController().signal;
 		const exportResult = await commands.get('handoff-export').handler({
 			agent: {},
@@ -616,7 +616,7 @@ test('shared core and DSH definitions hide unknown field names, parser excerpts 
 		const brokenCtx={get:name=>name==='workingDirectory'?{ensure:async()=>{throw new Error(arbitrary+' '+token);}}:undefined};
 		for(const tool of createToolDefinitions(brokenCtx)) await assert.rejects(()=>tool.execute({}, {agent,signal}),rejectSafe('OPERATION_FAILED'));
 		for(const cmd of createCommandDefinitions(brokenCtx)){
-			const result=await cmd.handler({agent,signal,rawInput:cmd.name==='handoff-export'?'{"projectGoal":"test"}':'handoff'});
+			const result=await cmd.handler({agent,signal,rawInput:cmd.name==='handoff-export'?'{"projectGoal":"test"}':cmd.name==='handoff-checkpoint'?'{"action":"status"}':cmd.name==='handoff-manifest'?'{"action":"capture","selectedFiles":["a.txt"]}':'handoff'});
 			assert.equal(result.kind,'error');assert.match(result.text,/OPERATION_FAILED/);assertSafe(result.text);
 		}
 		assertSafe(publicError(new SyntaxError(arbitrary)));
@@ -689,7 +689,7 @@ test('DSH unload disables retained tool callbacks and missing workspace fails cl
 		}},
 		effect(callback) { dispose = callback(); },
 	});
-	assert.equal(tools.size, 3);
+	assert.equal(tools.size, 5);
 	const execute = tools.get('handoff_export').execute;
 	await assert.rejects(() => execute({projectGoal:'must not run'}, {agent:{}}),
 		error => error instanceof HandoffError && error.code === 'WORKSPACE_UNAVAILABLE');

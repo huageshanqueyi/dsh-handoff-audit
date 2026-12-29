@@ -18,6 +18,8 @@ import { MAX_HANDOFF_BYTES, SCHEMA_VERSION, type ExportResult, type GitSnapshot 
 export interface ExportOptions {
 	now?: Date;
 	signal?: AbortSignal;
+	/** Internal checkpoint writer only; not part of public tool arguments. */
+	checkpointInternal?: boolean;
 }
 
 async function checkExistingTarget(target: string, display: string): Promise<boolean> {
@@ -148,6 +150,9 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 	const args = normalizeExportArgs(rawArgs);
 	const root = await resolveWorkspaceRoot(workspaceRoot);
 	const output = await resolveOutputDirectory(root.absolute, args.outputDir);
+	if (!options.checkpointInternal && output.relative.split('/').some(part => part.toLowerCase() === '.dsh-handoff-checkpoints')) {
+		throw new HandoffError('INVALID_PATH', 'Checkpoint history is reserved; use handoff_checkpoint to create a new entry.');
+	}
 	const markdownAbsolute = childPath(output.absolute, 'HANDOFF.md');
 	const jsonAbsolute = childPath(output.absolute, 'handoff.json');
 

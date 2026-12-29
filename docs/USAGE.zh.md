@@ -30,7 +30,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 
 请将示例中的 `X.Y.Z` 替换为下载或构建的实际包版本（为获得安全修复，至少使用 0.2.1）。参见[版本选择与安装指南](INSTALL-DSH.md)。
 
-将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify` 三个工具。如果当前 profile 挂载了 `commands` 服务，也会出现三个斜杠指令。
+将 `web` 换成你实际使用的 profile；桌面版通过「插件」页添加本地目录或安装包。安装后新开一个会话，模型即可看到 `handoff_export`、`handoff_import`、`handoff_verify`、`handoff_checkpoint`、`handoff_manifest` 五个工具。如果当前 profile 挂载了 `commands` 服务，也会出现五个斜杠指令。
 
 ## 3. 工具参考
 

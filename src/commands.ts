@@ -5,8 +5,10 @@ import { importHandoff } from './import.js';
 import { renderExportResult, renderImportResult, renderVerifyReport } from './markdown.js';
 import { resolveWorkspaceDirectory, type ContextLike } from './runtime.js';
 import { verifyHandoff } from './verify.js';
+import { checkpoint } from './checkpoint.js';
+import { workspaceManifest } from './manifest-operation.js';
 
-export const COMMAND_NAMES = ['handoff-export', 'handoff-import', 'handoff-verify'] as const;
+export const COMMAND_NAMES = ['handoff-export', 'handoff-import', 'handoff-verify', 'handoff-checkpoint', 'handoff-manifest'] as const;
 
 interface CommandInvocationLike {
 	agent: unknown;
@@ -90,6 +92,8 @@ async function runVerify(ctx: ContextLike, invocation: CommandInvocationLike): P
 export function createCommandDefinitions(ctx: ContextLike, isActive: () => boolean = () => true): Array<Record<string, unknown>> {
 	const inactive = (): CommandResultLike => ({ kind: 'error', text: 'DSH 插件未处于活动状态；请使用已验证的宿主版本或重新加载插件。' });
 	return [
+
+  ...(['checkpoint','manifest'] as const).map(op=>({name:`handoff-${op}`,description:op==='checkpoint'?'本地检查点与协作接管（JSON 参数）':'指定文件只读指纹核验（JSON 参数）',input:{hint:'{"action":"'+(op==='checkpoint'?'status':'capture')+'"}'},handler:async(invocation:CommandInvocationLike):Promise<CommandResultLike>=>{if(!isActive())return inactive();try{if(Buffer.byteLength(invocation.rawInput,'utf8')>1024*1024)throw new HandoffError('ARGUMENT_TOO_LARGE','参数超过 1 MiB。');let args:unknown;try{args=JSON.parse(invocation.rawInput);}catch{throw new HandoffError('INVALID_JSON','参数不是有效 JSON。');}const {directory,signal}=await resolveWorkspaceDirectory(ctx,{agent:invocation.agent,signal:invocation.signal});const result=op==='checkpoint'?await checkpoint(directory,args,{signal}):await workspaceManifest(directory,args,signal);return {kind:'success',text:JSON.stringify(result)};}catch(error){return commandError(error,invocation.signal);}}})),
 		{
 			name: 'handoff-export',
 			description: '从当前工作区导出 Agent 交接文件（HANDOFF.md 与 handoff.json）。参数为 JSON 对象。',

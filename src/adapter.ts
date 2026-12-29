@@ -3,13 +3,13 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, parse } from 'node:path';
 import { createRequire } from 'node:module';
-import { exportHandoff, importHandoff, verifyHandoff, HandoffError } from './core.js';
+import { exportHandoff, importHandoff, verifyHandoff, checkpoint, workspaceManifest, HandoffError } from './core.js';
 import { sensitivePath } from './fingerprint.js';
 import { resolveWorkspaceRoot } from './paths.js';
 import { MAX_HANDOFF_BYTES } from './types.js';
 
 export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
-export type Operation = 'export' | 'import' | 'verify';
+export type Operation = 'export' | 'import' | 'verify' | 'checkpoint' | 'manifest';
 
 export { publicError } from './errors.js';
 
@@ -65,6 +65,8 @@ export class LocalWorkspace {
 			case 'export': return exportHandoff(this.directory, args, { signal });
 			case 'import': return importHandoff(this.directory, args, { signal });
 			case 'verify': return verifyHandoff(this.directory, args, { signal });
+			case 'checkpoint': return checkpoint(this.directory, args, { signal });
+			case 'manifest': return workspaceManifest(this.directory, args, signal);
 		}
 	}
 }

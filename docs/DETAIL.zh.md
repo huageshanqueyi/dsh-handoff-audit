@@ -58,7 +58,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 
 请将示例中的 `X.Y.Z` 替换为下载或构建的实际包版本（为获得安全修复，至少使用 0.2.1）。参见[版本选择与安装指南](INSTALL-DSH.md)。
 
-桌面版可在「插件」页选择本地目录或安装包。安装后开新会话即可使用三个工具；斜杠指令取决于当前 profile 是否挂载 `commands` 服务。
+桌面版可在「插件」页选择本地目录或安装包。安装后开新会话即可使用五个工具（原三项加 checkpoint、manifest）；斜杠指令取决于当前 profile 是否挂载 `commands` 服务。
 
 完整参数表、斜杠指令格式、JSON 结构和工作流示例见随包 `docs/USAGE.zh.md`，示例文件见 `examples/handoff.json` 与 `examples/HANDOFF.md`。
 

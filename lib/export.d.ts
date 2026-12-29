@@ -3,6 +3,8 @@ import { type ExportResult } from './types.js';
 export interface ExportOptions {
     now?: Date;
     signal?: AbortSignal;
+    /** Internal checkpoint writer only; not part of public tool arguments. */
+    checkpointInternal?: boolean;
 }
 export declare function writePair(outputDir: string, files: Array<{
     name: string;

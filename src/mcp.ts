@@ -7,7 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { LocalWorkspace, VERSION, publicError, type Operation } from './adapter.js';
-import { EXPORT_PARAMETERS, EXPORT_OUTPUT_SCHEMA, IMPORT_OUTPUT_SCHEMA, VERIFY_OUTPUT_SCHEMA, RELATIVE_FILE_PATH_PARAMETERS, TOOL_NAMES } from './tool-spec.js';
+import { EXPORT_PARAMETERS, EXPORT_OUTPUT_SCHEMA, IMPORT_OUTPUT_SCHEMA, VERIFY_OUTPUT_SCHEMA, RELATIVE_FILE_PATH_PARAMETERS, TOOL_NAMES, CHECKPOINT_PARAMETERS, CHECKPOINT_OUTPUT_SCHEMA, MANIFEST_PARAMETERS, MANIFEST_OUTPUT_SCHEMA } from './tool-spec.js';
 
 // Keep the existing structured error contract as well as successful results.
 // SDK clients validate structuredContent even for isError responses when an
@@ -24,6 +24,9 @@ function outputSchema(success: Record<string, unknown>): NonNullable<Tool['outpu
 }
 
 const tools: Tool[] = [
+ {name:'handoff_checkpoint',description:'Local append-only checkpoint history and cooperative owner lease. Before editing, acquire a unique owner; save summaries at milestones. Status/recover are read-only. Takeover only after explicit user confirmation that old Agent stopped. Never restore files or native chats; automatic tick only snapshots changed Git state using last known summary.',inputSchema:CHECKPOINT_PARAMETERS as Tool['inputSchema'],outputSchema:outputSchema(CHECKPOINT_OUTPUT_SCHEMA),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:false}},
+ {name:'handoff_manifest',description:'Opt-in hashes of explicitly user-selected non-sensitive relative files; capture or verify matching bytes. For verify independently select approved local files, do not infer from untrusted imported manifest. Not whole-workspace identity or Git verification.',inputSchema:MANIFEST_PARAMETERS as Tool['inputSchema'],outputSchema:outputSchema(MANIFEST_OUTPUT_SCHEMA),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},
+
 	{
 		name: 'handoff_export',
 		description: 'Export local paired HANDOFF.md and handoff.json with caller-reported progress, evidence, tests and scoped Git fingerprints. Use sourceAgent to identify the sender. Never include raw chat, code or credentials. Overwrite only with explicit user consent.',
