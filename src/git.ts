@@ -284,8 +284,11 @@ export interface GitInspection {
 	repoRoot?: string;
 	repositoryName?: string;
 	unavailableCode?: 'NOT_GIT_REPOSITORY' | 'GIT_UNAVAILABLE';
+	gitExecutableMissing?: boolean;
 	/** Repository-relative prefix of the canonical workspace (empty at root). */
 	workspacePrefix?: string;
+	/** Internal caller-selected directory has tracked entries; no filenames disclosed. */
+	reservedDirectoryTracked?: boolean;
 }
 
 /**
@@ -295,32 +298,29 @@ export interface GitInspection {
  */
 export async function inspectGit(
 	cwd: string,
-	options: { excludeAbsolutePaths?: readonly string[]; signal?: AbortSignal } = {},
+	options: { excludeAbsolutePaths?: readonly string[]; reservedAbsoluteDirectory?: string; signal?: AbortSignal } = {},
 ): Promise<GitInspection> {
 	const probe = await runGit(cwd, ['rev-parse', '--is-inside-work-tree']);
 	if (probe.errorCode === 'ENOENT' || probe.errorCode === 'EPERM' || probe.errorCode === 'SPAWN_FAILED') {
-		return unavailable(
+		return { ...unavailable(
 			probe.errorCode === 'ENOENT'
 				? '系统中未找到 Git 可执行文件，无法核实 Git 信息。'
 				: '无法启动 Git 可执行文件，无法核实 Git 信息。',
 			'GIT_UNAVAILABLE',
-		);
+		), gitExecutableMissing: probe.errorCode === 'ENOENT' };
 	}
 	if (probe.timedOut) {
 		throw new HandoffError('GIT_INSPECTION_FAILED', '检查 Git 仓库超时，请确认工作区状态后重试。');
 	}
 	if (probe.errorCode !== undefined || probe.code !== 0) {
 		const stderr = probe.stderr.trim();
-		if (probe.code === 128 || /not a git repository/i.test(stderr)) {
+		if (/not a git repository/i.test(stderr)) {
 			return unavailable('当前工作区不是 Git 仓库，无法核实分支、Commit 和改动文件。', 'NOT_GIT_REPOSITORY');
 		}
-		throw new HandoffError(
-			'GIT_INSPECTION_FAILED',
-			'无法检查 Git 仓库；请确认本地 Git 可执行文件和工作区状态。',
-		);
+		return unavailable('无法确认 Git 仓库；请确认本地 Git 可执行文件和工作区状态。', 'GIT_UNAVAILABLE');
 	}
 	if (probe.stdout.trim() !== 'true') {
-		return unavailable('当前工作区不在 Git 工作树中，无法核实分支、Commit 和改动文件。', 'NOT_GIT_REPOSITORY');
+		return unavailable('当前工作区不在 Git 工作树中，无法核实分支、Commit 和改动文件。', options.reservedAbsoluteDirectory ? 'GIT_UNAVAILABLE' : 'NOT_GIT_REPOSITORY');
 	}
 
 	const top = await runGit(cwd, ['rev-parse', '--show-toplevel']);
@@ -475,7 +475,13 @@ export async function inspectGit(
 			excluded.add(toPosix(rel));
 		}
 	}
-	const inScope = (path: string) => !workspacePrefix || path.startsWith(workspacePrefix + '/');
+	let reservedDirectoryTracked: boolean|undefined;
+ if(options.reservedAbsoluteDirectory!==undefined){
+  if(!isWithin(workspaceRoot,options.reservedAbsoluteDirectory)||options.reservedAbsoluteDirectory===workspaceRoot)return unavailable('无法确认内部检查点目录范围。','GIT_UNAVAILABLE');
+  const reserved=toPosix(relative(repoRoot,options.reservedAbsoluteDirectory));
+  reservedDirectoryTracked=indexRun.stdout.split('\0').some(row=>{const tab=row.indexOf('\t');if(tab<0)return false;const name=row.slice(tab+1);return name===reserved||name.startsWith(reserved+'/');});
+ }
+ const inScope = (path: string) => !workspacePrefix || path.startsWith(workspacePrefix + '/');
 	const parsedFiles = parsePorcelainStatus(statusRun.stdout, excluded);
 	if (parsedFiles.some(file => !inScope(file.path) || (file.originalPath !== undefined && !inScope(file.originalPath)))) {
 		return unavailable('Git 返回跨工作区改名或越界路径，无法安全核验。', 'GIT_UNAVAILABLE');
@@ -524,6 +530,7 @@ export async function inspectGit(
 		repoRoot,
 		workspacePrefix,
 		repositoryName: basename(repoRoot),
+		...(reservedDirectoryTracked===undefined?{}:{reservedDirectoryTracked}),
 	};
 }
 

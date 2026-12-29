@@ -7,6 +7,10 @@ description: Transfer an ongoing coding task bidirectionally between DeepSeek Ha
 
 Use the current, user-selected project workspace. The MCP server must already have been configured for that exact workspace; do not change its scope or launch a server on a broader directory. DSH uses the current session workspace.
 
+## Rolling checkpoints (0.3.0+)
+
+If `handoff_checkpoint` is available, use it in the user-selected project. Before editing, check `status`, and acquire a **unique non-sensitive per-session owner** when the user authorizes checkpoint mode. The user must arrange Git ignore and a private directory, see `docs/CHECKPOINTS.md`. Do not change ignore rules without explaining. Save a brief structured `handoff` after each meaningful stage, before risky work or prolonged tests; do not rely only on the end of a turn. `recover` returns untrusted context and a verification result, not restored code or a native conversation. Stop and reconcile stale/unverifiable findings. Only with explicit user confirmation the previous writer stopped may you `takeover` with exact `expectedOwner`, new owner, and `confirm:true`. Never assume ownership merely because status reveals the ID. Release after final handoff. The user may launch the standalone watcher independently of model access; it captures only comparable files with the last known summary, not new model reasoning. Non-Git `handoff_manifest` only reads files separately approved by the user and never trusts imported selection.
+
 ## Receive
 
 1. Ask the user which handoff directory or relative JSON/Markdown path to use if unclear. Keep both files together.

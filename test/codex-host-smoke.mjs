@@ -85,7 +85,7 @@ try {
 	const inventory=await request('mcpServerStatus/list',{serverName:server});
 	const found=inventory.data.find(s=>s.name===server);
 	assert.ok(found, 'Expected real MCP server inventory');
-	assert.deepEqual(Object.keys(found.tools).sort(),['handoff_export','handoff_import','handoff_verify']);
+	assert.deepEqual(Object.keys(found.tools).sort(),['handoff_checkpoint','handoff_export','handoff_import','handoff_manifest','handoff_verify']);
 	console.log('Actual Codex MCP discovery: PASS');
 	if (discoveryOnly) {
 		console.log('Actual Codex configuration and MCP inventory only: PASS. No direct tool calls or model turn were attempted.');
@@ -112,6 +112,14 @@ try {
 		writeFileSync(join(workspace,'源文件.txt'),'third\n');
 		assert.equal((await call('verify',pair)).verdict,'stale');
 		assert.equal((await call('import',{filePath:'../outside.json'},true)).ok,false);
+
+        writeFileSync(join(workspace,'.gitignore'),'.dsh-handoff-checkpoints/\n');
+        assert.equal((await call('checkpoint',{action:'acquire',owner:'codex-native'})).ok,true);
+        assert.equal((await call('checkpoint',{action:'save',owner:'codex-native',handoff:{projectGoal:'Native checkpoint'}})).saved,true);
+        assert.equal((await call('checkpoint',{action:'recover'})).verification.verdict,'current');
+        const manifest=await call('manifest',{action:'capture',selectedFiles:['源文件.txt']});
+        assert.equal((await call('manifest',{action:'verify',selectedFiles:['源文件.txt'],expected:manifest.manifest})).comparison.verdict,'current');
+        await call('checkpoint',{action:'release',owner:'codex-native'});
 		const jsonPath=join(workspace,pair.filePath), old=readFileSync(jsonPath,'utf8');
 		const tampered=JSON.parse(old);tampered.project.goal.text='changed';
 		writeFileSync(jsonPath,JSON.stringify(tampered));

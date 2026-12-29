@@ -28,6 +28,11 @@
 
 CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录（用 node 调用脚本），或经用户主动全局安装该 tgz 后执行 `handoff-audit export --workspace <绝对路径>`（从 stdin 读取 JSON）、`handoff-audit import --workspace <绝对路径> --file handoff/handoff.json` 和 `handoff-audit verify --workspace <绝对路径> --file handoff/handoff.json`。MCP 使用 `handoff-audit mcp --workspace <绝对路径>`；工具无法修改根目录。详见安装指南。
 
+
+## v0.3.0 检查点与恢复
+
+新增本地历史检查点、协作接管、独立定时文件快照，以及非 Git 项目的明确选定文件核验。详情见 [检查点操作指南](docs/CHECKPOINTS.md) 和 [真实宿主验收](docs/HOST-ACCEPTANCE-v030.md)。自动快照不读取聊天、不会重建未记录的任务进度；跨设备由用户手动授权同步。
+
 ## 快速开始
 
 ### 1. 环境要求
@@ -98,7 +103,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 3. 交出任务前，Agent A 主动调用 `handoff_export`。Agent B 导入 JSON 并核验（两份配对文件必须同时存在）；`current` 后仅在用户已授权的范围内继续。其他结果先核查差异，不能盲目接替。
 4. Agent B 完成一阶段后重新导出，交回任意平台。已有文件默认不覆盖，用户明确允许时才传入 `overwrite: true`。同一时刻只允许一个 Agent 修改项目。
 
-**注意：** v0.2.1 不会自动保存聊天或在额度耗尽时自动接管；建议在阶段完成时主动导出。不同机器需自行同步代码和两份交接文件。详见[双向交接实例](docs/CROSS-AGENT.md)。
+**注意：** 不会自动保存聊天或在额度耗尽时自动接管；建议在阶段完成时主动导出。不同机器需自行同步代码和两份交接文件。详见[双向交接实例](docs/CROSS-AGENT.md)。
 
 ## 功能
 
@@ -137,7 +142,7 @@ dsh plugin --profile web add ./dsh-handoff-audit-X.Y.Z.tgz
 - **中断恢复**：写入前暂存两个文件并创建 `.dsh-handoff-write.lock`；普通覆盖失败会尝试恢复旧文件。若写入中断或恢复失败，保留标记阻止导入。确认没有导出进程后，检查同目录隐藏的 `.bak` 备份，恢复或移走不完整文件，移除标记并重新导出；两文件并非原子事务。
 - **格式兼容**：新导出 Schema 1.3，兼容读取 1.0/1.1/1.2；旧插件无法读取新版格式，Schema 1.0/1.1 缺少工作区身份，1.0 改动文件还缺少内容指纹。两个交接文件各限 1 MiB。
 
-`current` 不代表项目无缺陷、测试通过或交接来源经过身份验证。本插件不支持云同步、自动恢复其他 Agent 原生会话或自动后台导出。
+`current` 不代表项目无缺陷、测试通过或交接来源经过身份验证。本插件不支持自动云同步或恢复其他 Agent 原生会话；v0.3.0 的独立 watcher 只更新文件快照，不自动生成任务摘要。
 
 ## 开发与测试
 

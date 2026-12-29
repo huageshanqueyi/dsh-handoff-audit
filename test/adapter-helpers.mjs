@@ -8,9 +8,9 @@ export const sourceBin = fileURLToPath(new URL('../lib/cli.js', import.meta.url)
 
 export function cli(workspace, operation, args, bin = sourceBin) {
 	const params = [bin, operation, '--workspace', workspace];
-	if (operation !== 'export') params.push('--file', args.filePath);
+	if (['import','verify'].includes(operation)) params.push('--file', args.filePath);
 	const result = spawnSync(process.execPath, params, {
-		input: operation === 'export' ? JSON.stringify(args) : undefined,
+		input: ['export','checkpoint','manifest'].includes(operation) ? JSON.stringify(args) : undefined,
 		encoding: 'utf8', timeout: 45_000, windowsHide: true,
 	});
 	if (result.error) throw result.error;
@@ -32,7 +32,7 @@ export async function withMcp(workspace, name, callback, bin = sourceBin) {
 	try {
 		await client.connect(transport);
 		const list = await client.listTools();
-		assert.deepEqual(list.tools.map(t => t.name).sort(), ['handoff_export','handoff_import','handoff_verify']);
+		assert.deepEqual(list.tools.map(t => t.name).sort(), ['handoff_checkpoint','handoff_export','handoff_import','handoff_manifest','handoff_verify']);
 		for (const t of list.tools) {
 			assert.equal(t.inputSchema.additionalProperties, false);
 			assert.equal(t.outputSchema?.type, 'object');

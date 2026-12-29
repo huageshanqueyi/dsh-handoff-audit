@@ -212,7 +212,7 @@ test('MCP tolerates blank lines and still serves valid JSON-RPC', { timeout: 150
 	const toolsDeadline=Date.now()+5000;
 	while(proc.stdout().trim().split('\n').length<2&&Date.now()<toolsDeadline) await new Promise(resolve=>setTimeout(resolve,20));
 	const result=proc.stdout().trim().split('\n').map(JSON.parse).find(msg=>msg.id===2);
-	assert.equal(result?.result.tools.length,3);
+	assert.equal(result?.result.tools.length,5);
 	assert.equal(proc.stderr(),'');
 	proc.child.stdin.end();
 	assert.equal((await boundedExit(proc)).code,0);
@@ -240,7 +240,7 @@ test('MCP protocol revisions preserve tools, text fallback and security', { time
 		assert.equal(init.protocolVersion,protocolVersion);
 		proc.child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
 		const inventory=await request('tools/list');
-		assert.deepEqual(inventory.tools.map(tool=>tool.name).sort(),['handoff_export','handoff_import','handoff_verify']);
+		assert.deepEqual(inventory.tools.map(tool=>tool.name).sort(),['handoff_checkpoint','handoff_export','handoff_import','handoff_manifest','handoff_verify']);
 		async function call(op,args,error=false) {
 			const result=await request('tools/call',{name:'handoff_'+op,arguments:args});
 			assert.equal(Boolean(result.isError),error);

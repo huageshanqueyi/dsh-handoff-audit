@@ -102,10 +102,10 @@ try {
 	assert.ok(dumpBefore.includes('name: dsh-handoff-audit'), 'composed config includes the plugin row');
 
 	const exported = runBootChild('export');
-	assert.deepEqual(exported.tools.sort(), ['handoff_export', 'handoff_import', 'handoff_verify']);
+	assert.deepEqual(exported.tools.sort(), ['handoff_checkpoint', 'handoff_export', 'handoff_import', 'handoff_manifest', 'handoff_verify']);
 	assert.equal(exported.exported, 'handoff/handoff.json');
 	const continued = runBootChild('continue');
-	assert.deepEqual(continued.tools.sort(), ['handoff_export', 'handoff_import', 'handoff_verify']);
+	assert.deepEqual(continued.tools.sort(), ['handoff_checkpoint', 'handoff_export', 'handoff_import', 'handoff_manifest', 'handoff_verify']);
 	assert.equal(continued.imported, 'handoff/handoff.json');
 	assert.equal(continued.verdictBefore, 'current');
 	assert.equal(continued.verdictAfter, 'stale');
