@@ -1,0 +1,84 @@
+name: Stage verified npm release (manual approval required)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version from an existing GitHub Release (without v)
+        required: true
+        default: '0.3.1'
+        type: string
+      release_run_id:
+        description: Successful Build GitHub release workflow run ID for that tag
+        required: true
+        default: '53111374143'
+        type: string
+      sha256:
+        description: Independently verified SHA-256 of the original release tarball
+        required: true
+        default: '1c1cf9b17a698e08fc6a2e0dd4bb3afe8a91684eaf06ea5082db865241f7acbc'
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: npm-stage
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.repository == 'huageshanqueyi/dsh-handoff-audit' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Validate release and original tarball
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+          SHA256: ${{ inputs.sha256 }}
+          PACKAGE: 'dsh-handoff-audit'
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$RELEASE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]]
+          tag="v$VERSION"
+          expected_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
+          [[ "$expected_commit" =~ ^[a-f0-9]{40}$ ]]
+          workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml" --jq .id)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID" |
+            jq -e --arg sha "$expected_commit" --arg tag "$tag" --arg repo "$GITHUB_REPOSITORY" --arg id "$workflow_id" '
+              .head_sha == $sha and .head_branch == $tag and .head_repository.full_name == $repo
+              and .event == "push" and .status == "completed" and .conclusion == "success"
+              and (.workflow_id | tostring) == $id'
+          asset="$PACKAGE-$VERSION.tgz"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets |
+            jq -e --arg tag "$tag" --arg asset "$asset" '
+              .tagName == $tag and (.isDraft | not) and (.isPrerelease | not)
+              and ([.assets[] | select(.name == $asset)] | length == 1)'
+          dir="$RUNNER_TEMP/npm-stage"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$dir"
+          archive="$dir/$asset"
+          printf '%s  %s\n' "$SHA256" "$archive" | sha256sum -c -
+          tar -xOzf "$archive" package/package.json |
+            jq -e --arg name "$PACKAGE" --arg version "$VERSION" --arg repo "git+https://github.com/$GITHUB_REPOSITORY.git" '
+              .name == $name and .version == $version and .private != true and .repository.url == $repo'
+          printf 'VERIFIED_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"
+      - name: Use a known npm CLI with OIDC staging support
+        run: |
+          npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+          test "$(npm --version)" = 11.21.3
+      - name: Stage exact tarball; npm maintainer must approve with 2FA
+        run: npm stage publish "$VERIFIED_ARCHIVE" --ignore-scripts --access public --tag latest --registry=https://registry.npmjs.org/
