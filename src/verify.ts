@@ -3,7 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { HandoffError } from './errors.js';
 import { inspectGit, isAncestor, type GitInspection } from './git.js';
-import { loadHandoff } from './load.js';
+import { loadHandoff, type LoadedHandoff } from './load.js';
 import { isWithin } from './paths.js';
 import type { GitFileChange, GitSnapshot, HandoffDocument, VerifyCheck, VerifyResult } from './types.js';
 
@@ -456,6 +456,11 @@ async function checkRecordedGit(
 export async function verifyHandoff(workspaceRoot: string, rawArgs: unknown, options: VerifyOptions = {}): Promise<VerifyResult> {
 	const args = parseVerifyArgs(rawArgs);
 	const loaded = await loadHandoff(workspaceRoot, args.filePath, options);
+	return verifyLoadedHandoff(loaded, options);
+}
+
+/** Internal verification of the exact validated snapshot used for rendering. */
+export async function verifyLoadedHandoff(loaded: LoadedHandoff, options: VerifyOptions = {}): Promise<VerifyResult> {
 	const { document } = loaded;
 	const sourceAbsolute = loaded.sourcePath === '.'
 		? loaded.root.absolute

@@ -29,9 +29,11 @@ A shared TypeScript core powers native DSH tools, a standalone CLI, and local MC
 Standalone CLI: `handoff-audit export --workspace <absolute-project>` (UTF-8 argument JSON via stdin), `handoff-audit import --workspace <absolute-project> --file handoff/handoff.json`, `handoff-audit verify --workspace <absolute-project> --file handoff/handoff.json`. MCP: `handoff-audit mcp --workspace <absolute-project>`. Tool calls cannot change its scope. Install the pinned npm version or the tested GitHub Release tarball.
 
 
-## v0.3.0 checkpoints
+## v0.3 checkpoints
 
 Append-only checkpoints, cooperative ownership, opt-in standalone file snapshot watcher, and explicit-file verification for non-Git workspaces. See [checkpoint guide](docs/CHECKPOINTS.md) and [host acceptance matrix](docs/HOST-ACCEPTANCE-v030.md). No private-chat recovery, model invocation, distributed lock or automatic cloud upload.
+
+v0.3.1: The whole checkpoint directory must be Git-ignored; exact pair and temporary paths are checked before writing content. Recovery renders and verifies the same validated snapshot. CLI verify, checkpoint recover and manifest verify return exit code 2 for stale and 3 for unverifiable.
 
 ## Quick start
 

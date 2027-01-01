@@ -1,10 +1,10 @@
-# v0.3.0 本地滚动检查点 / Local rolling checkpoints
+# v0.3 本地滚动检查点 / Local rolling checkpoints
 
 **目的：** 避免 Codex、DSH、Antigravity 某个 Agent 突然耗尽额度后只能从头解释任务。插件不读取聊天记录、凭据或未保存的编辑器缓冲区，不替代 Git 备份，不自动启动其他 Agent，也不提供远程分布式锁。
 
 ## 1. 准备同一项目
 
-让三个 Agent 打开同一个指定项目根目录，分别安装同一经过验证的插件版本。Git 项目先由用户检查并把 `.dsh-handoff-checkpoints/` 添加到 `.gitignore` 或本地 Git ignore 规则中；不要把交接文件提交到远程。插件不会自行修改 Git ignore。安装后只在用户选择的私有项目目录运行。POSIX 检查点目录使用 0700、文件 0600；Windows 依赖本地 ACL。请不要将这个目录设置为共享目录或网盘自动同步目录。
+让三个 Agent 打开同一个指定项目根目录，分别安装同一经过验证的插件版本。Git 项目先由用户检查并把 `.dsh-handoff-checkpoints/` 添加到 `.gitignore` 或本地 Git ignore 规则中；不要把交接文件提交到远程。插件不会自行修改 Git ignore。v0.3.1 要求整个检查点目录被忽略，而不只是某个探针或部分子路径，并在写入内容前核验实际文件、临时文件及配对标记；已有未忽略的检查点须手动处理。保存后再次检查，如忽略规则发生变化或无法确认，保留文件并报错，请勿暂存或分享。不能保证其他并行进程不改变 Git 忽略规则。安装后只在用户选择的私有项目目录运行。POSIX 检查点目录使用 0700、文件 0600；Windows 依赖本地 ACL。请不要将这个目录设置为共享目录或网盘自动同步目录。
 
 ## 2. DSH、Codex、Antigravity
 
@@ -35,7 +35,7 @@ handoff-audit watch --workspace "/absolute/project" --owner Codex-session-a1 --i
 
 独立 watcher 每隔指定秒数 (10–3600) 调用 `tick`；仅在 Git 快照有确定变化时生成新文件对。先 `acquire` 并至少保存一次人工/Agent 阶段摘要。watcher 不会自动生成新的工作结论，自动文件快照中的项目目标会显示旧摘要的明确时间戳，旧任务声明和测试结果仍只是调用者报告，不能视为最新执行。非 Git 或不安全 Git 状态不能自动判断变化，watcher 不会假造 current。watcher 和手动 save 通过同一文件系统互斥标记串行，冲突时稍后重试；失去 owner 后退出。Ctrl+C 停止；不自动开机启动，不自动调用模型或命令。Agent 仍应每阶段、测试后、长任务前主动 `save`。
 
-每个检查点仍是独立的 `HANDOFF.md + handoff.json`。意外中断后如果 `.operation.lock` 或文件对的 `.dsh-handoff-write.lock` 仍存在，先确认所有写入进程已退出，保留现有历史并人工检查。只在确认操作已终止时清除对应中断的操作锁（空目录）；不要递归删除未知内容。最新不完整时 `recover` 拒绝它，用户可明确选择历史完整 ID。`recover` 不还原任何工作区文件，仅导入并核验现存字节。
+每个检查点仍是独立的 `HANDOFF.md + handoff.json`。意外中断后如果 `.operation.lock` 或文件对的 `.dsh-handoff-write.lock` 仍存在，先确认所有写入进程已退出，保留现有历史并人工检查。只在确认操作已终止时清除对应中断的操作锁（空目录）；不要递归删除未知内容。最新不完整时 `recover` 拒绝它，用户可明确选择历史完整 ID。`recover` 不还原任何工作区文件，仅导入并核验现存字节；两步共享同一次完整配对读取，避免外部替换时导入与核验使用不同文档。
 
 ### CLI 示例
 
@@ -45,7 +45,7 @@ printf '%s' '{"action":"save","owner":"Codex-session-a1","handoff":{"projectGoal
 printf '%s' '{"action":"recover"}' | handoff-audit checkpoint --workspace "/absolute/project"
 ```
 
-Windows PowerShell 7 将 `printf` 换成单引号包裹的 JSON 字符串，直接 `| handoff-audit checkpoint --workspace 'C:\Projects\my-project'`。JSON 结果在 stdout，错误在 stderr；watch 输出逐行 JSON。`recover` 或 `manifest verify` 的内层 verdict 应单独读取，命令执行成功不等于工作区核验成功。
+Windows PowerShell 7 将 `printf` 换成单引号包裹的 JSON 字符串，直接 `| handoff-audit checkpoint --workspace 'C:\Projects\my-project'`。JSON 结果在 stdout，错误在 stderr；watch 输出逐行 JSON。从 v0.3.1 起，`verify`、`checkpoint recover`、`manifest verify` 对 current / stale / unverifiable 分别返回退出码 0 / 2 / 3，运行错误为 1；JSON 结构不变。v0.3.0 的后两项曾在命令成功时返回 0（需读取内层 verdict），旧脚本应适配此修正。其他非核验操作成功返回 0；watch 是持续输出 JSON 的进程，应解析每条记录。
 
 ## 4. 非 Git 工作区指定文件核验
 

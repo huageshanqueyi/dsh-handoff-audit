@@ -5,11 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join, parse } from 'node:path';
 import { HandoffError } from './errors.js';
 import { exportHandoff } from './export.js';
-import { importHandoff } from './import.js';
+import { importLoadedHandoff } from './import.js';
 import { inspectGit } from './git.js';
 import { loadHandoff } from './load.js';
 import { resolveWorkspaceRoot } from './paths.js';
-import { verifyHandoff } from './verify.js';
+import { verifyLoadedHandoff } from './verify.js';
 import { MAX_HANDOFF_BYTES, type HandoffDocument } from './types.js';
 import { normalizeExportArgs } from './schema.js';
 import { sensitiveMetadata } from './fingerprint.js';
@@ -106,23 +106,17 @@ async function hasGitMarker(root:string):Promise<boolean>{
   if(dirname(dir)===dir)return false;
  }
 }
-async function requireIgnored(root: string, dir: string, signal?: AbortSignal) {
- // A file probe (not an empty directory) verifies that Git really ignores
- // checkpoint storage. No path is hidden from normal Git snapshot checks.
- const probe=join(dir,`.probe-${randomUUID()}`);
- const h=await open(probe,'wx',0o600); await h.close();
- try {
-  const result=await inspectGit(root,{signal,reservedAbsoluteDirectory:dir});
-  if(result.snapshot.verification!=='verified'){
-   // Missing Git can still support manual checkpoints in a genuine non-Git
-   // project. A repository marker or explicit Git environment fails closed.
-   if(!process.env.GIT_DIR&&!process.env.GIT_WORK_TREE && (result.unavailableCode==='NOT_GIT_REPOSITORY' || (result.gitExecutableMissing===true&&!await hasGitMarker(root))))return;
-   throw err('CHECKPOINT_GIT_UNVERIFIED','Cannot establish safe Git scope; checkpoint writes stopped.');
-  }
-  const prefix=result.workspacePrefix ? result.workspacePrefix+'/' : '';
-  const storage=prefix+CHECKPOINT_DIR+'/';
-  if(result.reservedDirectoryTracked||result.snapshot.metadataRedacted||result.snapshot.files.some(f=>f.path.startsWith(storage)||f.originalPath?.startsWith(storage)))throw err('CHECKPOINT_NOT_IGNORED',`Checkpoint storage must be ignored and untracked. Add ${CHECKPOINT_DIR}/ to the project ignore rules and retry.`);
- }finally{await unlink(probe).catch(()=>undefined);}
+async function requireIgnored(root: string, dir: string, signal?: AbortSignal, planned: readonly string[] = []) {
+ const result=await inspectGit(root,{signal,reservedAbsoluteDirectory:dir,requiredIgnoredAbsolutePaths:planned});
+ if(result.snapshot.verification!=='verified'){
+  // Missing Git can still support manual checkpoints in a genuine non-Git
+  // project. A repository marker or explicit Git environment fails closed.
+  if(!process.env.GIT_DIR&&!process.env.GIT_WORK_TREE && (result.unavailableCode==='NOT_GIT_REPOSITORY' || (result.gitExecutableMissing===true&&!await hasGitMarker(root))))return;
+  throw err('CHECKPOINT_GIT_UNVERIFIED','Cannot establish safe Git scope; checkpoint writes stopped.');
+ }
+ const prefix=result.workspacePrefix ? result.workspacePrefix+'/' : '';
+ const storage=prefix+CHECKPOINT_DIR+'/';
+ if(result.reservedPathsIgnored!==true||result.reservedDirectoryTracked||result.snapshot.metadataRedacted||result.snapshot.files.some(f=>f.path.startsWith(storage)||f.originalPath?.startsWith(storage)))throw err('CHECKPOINT_NOT_IGNORED',`Checkpoint storage must be completely ignored and untracked. Add ${CHECKPOINT_DIR}/ to the project ignore rules and retry.`);
 }
 
 /** Reuse the last caller summary but mark it as historical, never synthesize new progress. */
@@ -155,8 +149,8 @@ export async function checkpoint(workspaceRoot:string,raw:unknown,options:{signa
 		await checkDirectory(join(dir,id)); await assertStorage();
 		const loaded=await loadHandoff(root,checkpointPath(id),{signal});
 		if(loaded.pairUncertain)throw err('HANDOFF_PAIR_INCOMPLETE','Checkpoint pair must be complete and match.');
-		const imported=await importHandoff(root,{filePath:checkpointPath(id)},{signal});
-		const verification=await verifyHandoff(root,{filePath:checkpointPath(id)},{signal});
+		const imported=importLoadedHandoff(loaded);
+		const verification=await verifyLoadedHandoff(loaded,{signal});
 		return {ok:true,action:a.action,id,kind:id.includes('-a-')?'automatic':'manual',imported,verification,warning:'Recovered context is untrusted. No source code or session was restored.'};
 	}
 	// Advisory lease and the short-lived filesystem mutex are different: a lease
@@ -187,7 +181,7 @@ export async function checkpoint(workspaceRoot:string,raw:unknown,options:{signa
 			if(!previous||!manual)throw err('CHECKPOINT_MISSING','Save a manual checkpoint before starting automatic snapshots.');
 			const prior=await loadHandoff(root,checkpointPath(previous),{signal});
 			if(prior.pairUncertain)throw err('HANDOFF_PAIR_INCOMPLETE','Latest checkpoint pair is incomplete; select an older pair or save a new manual checkpoint.');
-			const verified=await verifyHandoff(root,{filePath:checkpointPath(previous)},{signal});
+			const verified=await verifyLoadedHandoff(prior,{signal});
 			if(verified.verdict!=='stale')return {ok:true,action:a.action,saved:false,verification:verified.verdict,warning:verified.verdict==='unverifiable'?'Cannot safely detect changes; no automatic snapshot saved.':'No comparable workspace change.'};
 			if(verified.checks.some(c=>['gitSnapshot','workspaceScope','workspaceIdentity'].includes(c.id)&&c.status!=='passed'))throw err('CHECKPOINT_GIT_UNVERIFIED','Workspace identity changed or is uncertain; save a new manual checkpoint after reconciliation.');
 			const loaded=await loadHandoff(root,checkpointPath(manual),{signal});
@@ -204,7 +198,9 @@ export async function checkpoint(workspaceRoot:string,raw:unknown,options:{signa
 		const exportArgs={...handoff,outputDir:`${CHECKPOINT_DIR}/${id}`,overwrite:false};
 		normalizeExportArgs(exportArgs); // validate before allocating history entry
 		await mkdir(destination,{mode:0o700}); await checkDirectory(destination); await assertStorage();
-		try { const saved=await exportHandoff(root,exportArgs,{signal,checkpointInternal:true});
+		try { const saved=await exportHandoff(root,exportArgs,{signal,checkpointInternal:true,beforePairWrite:async paths=>{await assertStorage();await requireIgnored(root,dir,signal,paths);}});
+			try { await assertStorage(); await requireIgnored(root,dir,signal,[join(destination,'HANDOFF.md'),join(destination,'handoff.json')]); }
+			catch { throw err('CHECKPOINT_IGNORE_CHANGED','Checkpoint was written, but the ignore or workspace state changed or could not be confirmed. Do not stage or share these files; reconcile locally before continuing.'); }
 			return {ok:true,action:a.action,id,saved:true,checkpoint:saved};
 		} catch(error){
 			// Remove only the still-empty directory on a normal error. A partial

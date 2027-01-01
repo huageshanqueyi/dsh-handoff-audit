@@ -5,7 +5,9 @@ import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import {cpSync,mkdirSync,readFileSync,writeFileSync,rmSync,symlinkSync,linkSync} from 'node:fs';
 import {join} from 'node:path';
-import {checkpoint,CHECKPOINT_DIR,verifyHandoff,exportHandoff} from '../lib/core.js';
+import {checkpoint,CHECKPOINT_DIR,verifyHandoff,exportHandoff,loadHandoff} from '../lib/core.js';
+import {importLoadedHandoff} from '../lib/import.js';
+import {verifyLoadedHandoff} from '../lib/verify.js';
 import {baseExportArgs,cleanup,commitAll,initRepo,makeTempDir,git} from './helpers.mjs';
 import {cli,withMcp,sourceBin} from './adapter-helpers.mjs';
 function fixture(t,ignored=true){const dir=makeTempDir('checkpoint');t.after(()=>cleanup(dir));initRepo(dir);writeFileSync(join(dir,'source.txt'),'one');if(ignored)writeFileSync(join(dir,'.gitignore'),`${CHECKPOINT_DIR}/\n`);commitAll(dir);return dir;}
@@ -78,4 +80,56 @@ test('cross-device simulation transfers one reviewed complete pair to another Gi
  assert.equal((await checkpoint(dest,{action:'status'})).owner,null);
  assert.equal((await verifyHandoff(dest,{filePath:'received/handoff.json'})).verdict,'current');
  writeFileSync(join(dest,'source.txt'),'three');assert.equal((await verifyHandoff(dest,{filePath:'received/handoff.json'})).verdict,'stale');
+});
+
+
+test('partial ignore rules and ignore negation cannot permit any checkpoint pair write',async t=>{
+ const dir=fixture(t,false);const partial=[`${CHECKPOINT_DIR}/.probe-*`,`${CHECKPOINT_DIR}/.operation.lock/`,`${CHECKPOINT_DIR}/lease.json`].join('\n')+'\n';
+ writeFileSync(join(dir,'.gitignore'),partial);
+ await assert.rejects(checkpoint(dir,{action:'acquire',owner:a}),{code:'CHECKPOINT_NOT_IGNORED'});
+ assert.equal((await checkpoint(dir,{action:'status'})).owner,null);
+ writeFileSync(join(dir,'.gitignore'),`${CHECKPOINT_DIR}/\n`);
+ await checkpoint(dir,{action:'acquire',owner:a});
+ writeFileSync(join(dir,'.gitignore'),partial);
+ await assert.rejects(save(dir),{code:'CHECKPOINT_NOT_IGNORED'});
+ assert.deepEqual((await checkpoint(dir,{action:'status'})).ids,[]);
+ writeFileSync(join(dir,'.gitignore'),`${CHECKPOINT_DIR}/*\n!${CHECKPOINT_DIR}/*/\n`);
+ await assert.rejects(save(dir),{code:'CHECKPOINT_NOT_IGNORED'});
+ assert.deepEqual((await checkpoint(dir,{action:'status'})).ids,[]);
+ writeFileSync(join(dir,'.gitignore'),`${CHECKPOINT_DIR}/\n`);
+ assert.equal((await save(dir)).saved,true);
+ assert.equal(git(dir,['status','--porcelain','--untracked-files=all']).includes(CHECKPOINT_DIR),false);
+});
+
+test('recover rendering and verification bind to the same loaded snapshot despite a replacement',async t=>{
+ const dir=fixture(t);await checkpoint(dir,{action:'acquire',owner:a});
+ const first=await save(dir);const loaded=await loadHandoff(dir,first.checkpoint.jsonPath);
+ writeFileSync(join(dir,'source.txt'),'two');
+ const second=await checkpoint(dir,{action:'save',owner:a,handoff:{projectGoal:'new synthetic goal'}});
+ // Simulate external file synchronization after the initial validated read.
+ for(const filename of ['HANDOFF.md','handoff.json'])cpSync(join(dir,CHECKPOINT_DIR,second.id,filename),join(dir,CHECKPOINT_DIR,first.id,filename));
+ const rendered=importLoadedHandoff(loaded);const verified=await verifyLoadedHandoff(loaded);
+ assert.match(rendered.context,/build sample/);
+ assert.equal(rendered.generatedAt,verified.generatedAt);
+ assert.equal(verified.verdict,'stale');
+ assert.equal((await verifyHandoff(dir,{filePath:first.checkpoint.jsonPath})).verdict,'current');
+});
+
+test('CLI manifest verify and checkpoint recover return consistent verdict exit codes',async t=>{
+ const dir=fixture(t);
+ const selectedFiles=['source.txt'];const captured=cli(dir,'manifest',{action:'capture',selectedFiles});
+ const req={action:'verify',selectedFiles,expected:captured.data.manifest};
+ assert.equal(cli(dir,'manifest',req).status,0);
+ await checkpoint(dir,{action:'acquire',owner:a});await save(dir);
+ assert.equal(cli(dir,'checkpoint',{action:'recover'}).status,0);
+ writeFileSync(join(dir,'source.txt'),'two');
+ const stale=cli(dir,'manifest',req);assert.equal(stale.status,2);assert.equal(stale.data.comparison.verdict,'stale');
+ const recovered=cli(dir,'checkpoint',{action:'recover'});assert.equal(recovered.status,2);assert.equal(recovered.data.verification.verdict,'stale');
+ const missingFiles=['not-present.txt'];const missing=cli(dir,'manifest',{action:'capture',selectedFiles:missingFiles});
+ const unknown=cli(dir,'manifest',{action:'verify',selectedFiles:missingFiles,expected:missing.data.manifest});
+ assert.equal(unknown.status,3);assert.equal(unknown.data.comparison.verdict,'unverifiable');
+ const other=makeTempDir('checkpoint-nongit-verdict');t.after(()=>cleanup(other));
+ await checkpoint(other,{action:'acquire',owner:a});await save(other);
+ const unverifiable=cli(other,'checkpoint',{action:'recover'});
+ assert.equal(unverifiable.status,3);assert.equal(unverifiable.data.verification.verdict,'unverifiable');
 });

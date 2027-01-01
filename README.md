@@ -29,9 +29,11 @@
 CLI 独立使用（无需 DSH）：先将本地 tgz 安装到独立工具目录（用 node 调用脚本），或经用户主动全局安装该 tgz 后执行 `handoff-audit export --workspace <绝对路径>`（从 stdin 读取 JSON）、`handoff-audit import --workspace <绝对路径> --file handoff/handoff.json` 和 `handoff-audit verify --workspace <绝对路径> --file handoff/handoff.json`。MCP 使用 `handoff-audit mcp --workspace <绝对路径>`；工具无法修改根目录。详见安装指南。
 
 
-## v0.3.0 检查点与恢复
+## v0.3 检查点与恢复
 
 新增本地历史检查点、协作接管、独立定时文件快照，以及非 Git 项目的明确选定文件核验。详情见 [检查点操作指南](docs/CHECKPOINTS.md) 和 [真实宿主验收](docs/HOST-ACCEPTANCE-v030.md)。自动快照不读取聊天、不会重建未记录的任务进度；跨设备由用户手动授权同步。
+
+v0.3.1：Git 检查点必须整目录忽略，并在内容写入前核验准确的交接文件及临时路径。恢复与核验使用同一份已校验快照。CLI 的 verify、checkpoint recover、manifest verify 对 stale / unverifiable 分别返回退出码 2 / 3。
 
 ## 快速开始
 

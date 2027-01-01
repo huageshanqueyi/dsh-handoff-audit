@@ -1,6 +1,6 @@
 /** handoff_import implementation: validate a selected handoff and render untrusted context. */
 import { HandoffError } from './errors.js';
-import { loadHandoff } from './load.js';
+import { loadHandoff, type LoadedHandoff } from './load.js';
 import { renderImportedContext } from './markdown.js';
 import type { ImportResult } from './types.js';
 
@@ -26,6 +26,11 @@ export interface LoadOptions {
 export async function importHandoff(workspaceRoot: string, rawArgs: unknown, options: LoadOptions = {}): Promise<ImportResult> {
 	const args = parseImportArgs(rawArgs);
 	const loaded = await loadHandoff(workspaceRoot, args.filePath, options);
+	return importLoadedHandoff(loaded);
+}
+
+/** Internal rendering of an already validated snapshot. */
+export function importLoadedHandoff(loaded: LoadedHandoff): ImportResult {
 	const { document } = loaded;
 	const warnings: string[] = [...loaded.pairWarnings];
 	if (loaded.redactedDuringImport) {

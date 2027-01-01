@@ -6,7 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project uses [Semantic Versioning](https://semver.org/).
 
 
-## 0.3.0 (candidate)
+## 0.3.1 (candidate)
+
+- Fail closed when the entire checkpoint directory or exact planned pair, temporary file and marker paths are not ignored by Git; use the existing isolated Git configuration, and recheck after writing.
+- Render and verify the same validated checkpoint snapshot on recovery; reuse the validated prior snapshot on watcher ticks.
+- Correct CLI verification exit codes: checkpoint recover and manifest verify now return 0/2/3 for current/stale/unverifiable (formerly their structured verdicts were nested while the process returned 0). JSON output is unchanged; migrate scripts that depended on the old exit status.
+- Include DSH 0.4.0-rc.2 and 0.4.1-alpha.1 in the fixed native and isolated-profile test matrix; retain the declared install range.
+- Add focused regression coverage for partial ignores, snapshot replacement and nested CLI results.
+
+## [0.3.0] - 2026-12-30
 
 - Add append-only local checkpoints, cooperative per-session ownership, explicit takeover and historical context recovery.
 - Add opt-in standalone watcher for changed verified Git state; never reads private chat, invokes models, or generates new progress claims.
