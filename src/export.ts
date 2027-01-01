@@ -20,6 +20,8 @@ export interface ExportOptions {
 	signal?: AbortSignal;
 	/** Internal checkpoint writer only; not part of public tool arguments. */
 	checkpointInternal?: boolean;
+	/** Internal checkpoint guard; invoked with exact planned paths before writing. */
+	beforePairWrite?: (paths: readonly string[]) => Promise<void>;
 }
 
 async function checkExistingTarget(target: string, display: string): Promise<boolean> {
@@ -95,18 +97,20 @@ export async function writePair(
 	files: Array<{ name: string; content: string }>,
 	overwrite: boolean,
 	replace: typeof rename = rename,
+	beforeWrite?: (paths: readonly string[]) => Promise<void>,
 ): Promise<boolean> {
 	const lock = childPath(outputDir, PAIR_LOCK);
+	const targets = files.map(file => ({ ...file, absolute: childPath(outputDir, file.name),
+		temp: childPath(outputDir, `.${file.name}.${randomUUID()}.tmp`), backup: '', existed: false, published: false }));
+	if (beforeWrite) await beforeWrite([lock, ...targets.flatMap(target => [target.absolute, target.temp])]);
 	try { await writeExclusive(lock, 'handoff pair write in progress\n', PAIR_LOCK); }
 	catch (error) { if (error instanceof HandoffError && error.code === 'OUTPUT_EXISTS') throw new HandoffError('HANDOFF_PAIR_INCOMPLETE', '已有交接写入正在进行或中断；请检查目录后手动恢复。'); throw error; }
-	const targets = files.map(file => ({ ...file, absolute: childPath(outputDir, file.name), temp: '', backup: '', existed: false, published: false }));
 	let preserve = false;
 	try {
 		for (const target of targets) target.existed = await checkExistingTarget(target.absolute, target.name);
 		const anyExisting = targets.some(target => target.existed);
 		if (anyExisting && !overwrite) throw new HandoffError('OUTPUT_EXISTS', '输出目录中已存在 HANDOFF.md 或 handoff.json；默认不覆盖。');
 		for (const target of targets) {
-			target.temp = childPath(outputDir, `.${target.name}.${randomUUID()}.tmp`);
 			await writeExclusive(target.temp, target.content, target.name);
 			if (target.existed) {
 				target.backup = childPath(outputDir, `.${target.name}.${randomUUID()}.bak`);
@@ -186,6 +190,8 @@ export async function exportHandoff(workspaceRoot: string, rawArgs: unknown, opt
 			{ name: 'handoff.json', content: json },
 		],
 		args.overwrite,
+		undefined,
+		options.beforePairWrite,
 	);
 
 	const warnings: string[] = [];

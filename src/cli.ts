@@ -17,6 +17,7 @@ const HELP = `handoff-audit ${VERSION}
 
 Output: one JSON result on stdout for export/import/verify; errors on stderr.
 Exit codes: 0 success/current, 2 stale, 3 unverifiable, 1 error.
+  Applies to verify, checkpoint recover and manifest verify (watch is streaming).
 No network requests, automatic commits or publication.
 `;
 
@@ -66,7 +67,11 @@ async function main(argv: string[]) {
 	const args = ['export','checkpoint','manifest'].includes(operation) ? await readArgs() : { filePath: flags.get('--file') };
 	const result = await workspace.run(operation as Operation, args);
 	process.stdout.write(JSON.stringify(result) + '\n');
-	if ('verdict' in result) process.exitCode = result.verdict === 'current' ? 0 : result.verdict === 'stale' ? 2 : 3;
+	const verdict = 'verdict' in result ? result.verdict
+		: 'comparison' in result ? result.comparison?.verdict
+		: 'verification' in result && 'action' in result && result.action === 'recover' && typeof result.verification === 'object' ? result.verification.verdict
+		: undefined;
+	if (verdict !== undefined) process.exitCode = verdict === 'current' ? 0 : verdict === 'stale' ? 2 : 3;
 }
 
 main(process.argv.slice(2)).catch(error => {

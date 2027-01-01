@@ -5,11 +5,13 @@ export interface ExportOptions {
     signal?: AbortSignal;
     /** Internal checkpoint writer only; not part of public tool arguments. */
     checkpointInternal?: boolean;
+    /** Internal checkpoint guard; invoked with exact planned paths before writing. */
+    beforePairWrite?: (paths: readonly string[]) => Promise<void>;
 }
 export declare function writePair(outputDir: string, files: Array<{
     name: string;
     content: string;
-}>, overwrite: boolean, replace?: typeof rename): Promise<boolean>;
+}>, overwrite: boolean, replace?: typeof rename, beforeWrite?: (paths: readonly string[]) => Promise<void>): Promise<boolean>;
 /**
  * Export a handoff for the current workspace. Existing files are never
  * overwritten unless `overwrite: true` is supplied by the caller.

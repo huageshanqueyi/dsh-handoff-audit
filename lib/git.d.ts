@@ -10,6 +10,8 @@ export interface GitInspection {
     workspacePrefix?: string;
     /** Internal caller-selected directory has tracked entries; no filenames disclosed. */
     reservedDirectoryTracked?: boolean;
+    /** Whole reserved directory and all caller-specified prospective paths are ignored. */
+    reservedPathsIgnored?: boolean;
 }
 /**
  * Inspect the repository containing `cwd` without modifying it.
@@ -19,6 +21,7 @@ export interface GitInspection {
 export declare function inspectGit(cwd: string, options?: {
     excludeAbsolutePaths?: readonly string[];
     reservedAbsoluteDirectory?: string;
+    requiredIgnoredAbsolutePaths?: readonly string[];
     signal?: AbortSignal;
 }): Promise<GitInspection>;
 /** Whether `ancestor` is an ancestor of `descendant`; null when Git could not decide. */

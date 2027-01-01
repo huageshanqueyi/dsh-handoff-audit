@@ -52,7 +52,7 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 	return env;
 }
 
-async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.ProcessEnv = {}, input?: string): Promise<GitRun> {
+async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.ProcessEnv = {}, input?: string, literalPathspecs = true): Promise<GitRun> {
 	const env = { ...gitEnvironment(), ...extraEnv };
 	// Resolve the executable outside the repository, including on Windows
 	// where searching the current directory for an executable is otherwise possible.
@@ -66,7 +66,7 @@ async function runGit(cwd: string, args: readonly string[], extraEnv: NodeJS.Pro
 		try {
 			const child = execFile(
 				executable,
-				['--no-optional-locks', '--no-pager', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'protocol.allow=never', '-c', 'diff.external=', '-c', 'core.pager=', ...args],
+				['--no-optional-locks', '--no-pager', ...(literalPathspecs ? ['--literal-pathspecs'] : []), '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'protocol.allow=never', '-c', 'diff.external=', '-c', 'core.pager=', ...args],
 				{
 					cwd,
 					env,
@@ -289,6 +289,8 @@ export interface GitInspection {
 	workspacePrefix?: string;
 	/** Internal caller-selected directory has tracked entries; no filenames disclosed. */
 	reservedDirectoryTracked?: boolean;
+	/** Whole reserved directory and all caller-specified prospective paths are ignored. */
+	reservedPathsIgnored?: boolean;
 }
 
 /**
@@ -298,7 +300,7 @@ export interface GitInspection {
  */
 export async function inspectGit(
 	cwd: string,
-	options: { excludeAbsolutePaths?: readonly string[]; reservedAbsoluteDirectory?: string; signal?: AbortSignal } = {},
+	options: { excludeAbsolutePaths?: readonly string[]; reservedAbsoluteDirectory?: string; requiredIgnoredAbsolutePaths?: readonly string[]; signal?: AbortSignal } = {},
 ): Promise<GitInspection> {
 	const probe = await runGit(cwd, ['rev-parse', '--is-inside-work-tree']);
 	if (probe.errorCode === 'ENOENT' || probe.errorCode === 'EPERM' || probe.errorCode === 'SPAWN_FAILED') {
@@ -408,6 +410,7 @@ export async function inspectGit(
 	let statusRun: GitRun;
 	let indexRun: GitRun;
 	let treeRun: GitRun | undefined;
+	let reservedPathsIgnored: boolean | undefined;
 	try {
 		await mkdir(join(sandbox, 'objects'));
 		await mkdir(join(sandbox, 'refs'));
@@ -435,6 +438,29 @@ export async function inspectGit(
 		}
 		const env: NodeJS.ProcessEnv = { GIT_DIR: sandbox, GIT_WORK_TREE: repoRoot, GIT_OBJECT_DIRECTORY: objectsPath! };
 		const safeOptions = ['-c', 'core.excludesFile=' + isolatedIgnore];
+		// A probe filename alone is insufficient: partially matching rules can
+		// ignore the probe, yet expose the actual checkpoint pair or temp files.
+		// Require the whole directory to be ignored (Git then cannot re-include
+		// descendants) and independently confirm every planned write path.
+		if (options.reservedAbsoluteDirectory !== undefined) {
+			const reserved = options.reservedAbsoluteDirectory;
+			if (!isWithin(workspaceRoot, reserved) || reserved === workspaceRoot)
+				return unavailable('无法确认内部检查点目录范围。', 'GIT_UNAVAILABLE');
+			const candidates = options.requiredIgnoredAbsolutePaths ?? [];
+			if (candidates.some(path => !isWithin(reserved, path) || path === reserved))
+				return unavailable('无法确认内部检查点写入路径范围。', 'GIT_UNAVAILABLE');
+			// check-ignore does not support --literal-pathspecs. Prefix each
+			// trusted, bounded repository-relative path with ./ so no pathspec
+			// magic or option parsing can be triggered; pass a NUL-separated list.
+			const paths = [...new Set(['./' + toPosix(relative(repoRoot, reserved)) + '/',
+				...candidates.map(path => './' + toPosix(relative(repoRoot, path)))])];
+			const checked = await runGit(repoRoot, [...safeOptions, 'check-ignore', '--no-index', '-z', '--stdin'], env, paths.join('\0') + '\0', false);
+			if (checked.errorCode || checked.timedOut || (checked.code !== 0 && checked.code !== 1))
+				return unavailable('无法安全确认 Git 检查点忽略规则。', 'GIT_UNAVAILABLE');
+			const matched = new Set(checked.stdout.split('\0').filter(Boolean));
+			reservedPathsIgnored = checked.code === 0 && paths.every(path => matched.has(path));
+		}
+
 		if (systemLfs) {
 			// Restore ONLY native attribute-data discovery, not Git configuration.
 			// Git handles platform-specific default paths and precedence. Explicit
@@ -531,6 +557,7 @@ export async function inspectGit(
 		workspacePrefix,
 		repositoryName: basename(repoRoot),
 		...(reservedDirectoryTracked===undefined?{}:{reservedDirectoryTracked}),
+		...(reservedPathsIgnored===undefined?{}:{reservedPathsIgnored}),
 	};
 }
 
